@@ -1,0 +1,12 @@
+# built files: they go on the Releases page, not in the repo
+build/
+manual/*.pdf
+test/preview
+test/sk_test
+test/latch_test
+test/hl_test
+test/*.dSYM/
+# the OP-1 firmware's font is never copied here (the renderers read it from your own firmware)
+opfont.svg
+.DS_Store
+__pycache__/

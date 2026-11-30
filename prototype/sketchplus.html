@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sketch+ prototype</title>
+<style>
+  :root{
+    --bg:#d9d9d6; --body:#e8e8e4; --ink:#1b1b1b;
+    --blue:#2f6fd6; --green:#22a55b; --white:#f4f4f0; --orange:#f26a1b;
+    --screen:#000;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace;}
+  body{padding:14px;max-width:560px;margin:0 auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+  h1{font-size:15px;margin:0 0 2px;letter-spacing:.04em}
+  .sub{font-size:11px;opacity:.65;margin-bottom:10px}
+  .device{background:var(--body);border-radius:14px;padding:12px;box-shadow:0 1px 0 #fff inset,0 2px 8px rgba(0,0,0,.12)}
+  .screenwrap{background:var(--screen);border-radius:6px;padding:6px;position:relative}
+  canvas{display:block;width:100%;aspect-ratio:2/1;touch-action:none}
+  .labels{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px;font-size:10.5px}
+  .lab{border-radius:4px;padding:4px 5px;background:#fff;line-height:1.25;min-height:34px;border-left:4px solid}
+  .lab b{display:block;font-size:11px}
+  .lab .v{opacity:.75}
+  .lab.dim{opacity:.38}
+  .lab b.off{opacity:.45}
+  .lab.blue{border-color:var(--blue)} .lab.green{border-color:var(--green)}
+  .lab.white{border-color:#aaa} .lab.orange{border-color:var(--orange)}
+  .knobs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px;justify-items:center}
+  .knob{width:64px;height:64px;border-radius:50%;position:relative;touch-action:none;cursor:grab;
+        box-shadow:0 3px 0 rgba(0,0,0,.25),0 0 0 3px #cfcfca;}
+  .knob::after{content:"";position:absolute;left:50%;top:6px;width:4px;height:16px;margin-left:-2px;border-radius:2px;background:rgba(0,0,0,.45)}
+  .knob.blue{background:var(--blue)} .knob.green{background:var(--green)}
+  .knob.white{background:var(--white)} .knob.orange{background:var(--orange)}
+  .knob.pressed{transform:scale(.94)}
+  .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  button{font:inherit;font-size:12px;border:0;border-radius:6px;padding:9px 12px;background:#fff;color:var(--ink);box-shadow:0 2px 0 rgba(0,0,0,.18)}
+  button.on{background:var(--ink);color:#fff}
+  #shift{min-width:78px}
+  .bpm{display:flex;align-items:center;gap:6px;font-size:12px}
+  .bpm input{width:90px}
+  .kb{position:relative;height:70px;margin-top:12px;touch-action:none}
+  .key{position:absolute;top:0;border-radius:4px;box-shadow:0 2px 0 rgba(0,0,0,.25);display:flex;align-items:flex-end;justify-content:center;font-size:8px;padding-bottom:3px}
+  .key.w{background:#f7f7f3;height:70px;z-index:1}
+  .key.b{background:#2a2a2a;color:#aaa;height:42px;z-index:2}
+  .key.down{filter:brightness(.8);transform:translateY(1px)}
+  .key .n{color:var(--orange);font-weight:bold}
+  .help{font-size:11.5px;line-height:1.5;margin-top:14px;background:#fff;border-radius:8px;padding:10px 12px}
+  .help h2{font-size:12px;margin:6px 0 4px}
+  .help table{border-collapse:collapse;width:100%}
+  .help td{padding:2px 4px;vertical-align:top;border-top:1px solid #eee}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+  .new{color:var(--orange);font-weight:bold}
+</style>
+</head>
+<body>
+<h1>SKETCH+ · prototype</h1>
+<div class="sub">Drag a knob (any direction) to turn it · tap a knob to click it · or draw on the screen with your finger</div>
+
+<div class="device">
+  <div class="screenwrap"><canvas id="scr" width="640" height="320"></canvas></div>
+  <div class="labels" id="labels"></div>
+  <div class="knobs">
+    <div class="knob blue" data-k="blue"></div>
+    <div class="knob green" data-k="green"></div>
+    <div class="knob white" data-k="white"></div>
+    <div class="knob orange" data-k="orange"></div>
+  </div>
+  <div class="kb" id="kb"></div>
+  <div class="row">
+    <button id="shift">SHIFT</button>
+    <button id="play">▶ play</button>
+    <button id="shake">shake (clear + reset quantize)</button>
+    <button id="demo">demo lines</button>
+  </div>
+  <div class="row">
+    <label class="bpm">BPM <input id="bpm" type="range" min="60" max="180" value="110"><span id="bpmv">110</span></label>
+    <button id="finger" class="on">finger draw: on</button>
+    <button id="click">click: off</button>
+  </div>
+</div>
+
+<div class="help">
+  <h2>DRAW page <span class="new">(new layout)</span></h2>
+  <table>
+    <tr><td><span class="dot" style="background:var(--blue)"></span>turn</td><td>draw / erase along x</td><td>shift: move cursor x</td></tr>
+    <tr><td><span class="dot" style="background:var(--green)"></span>turn</td><td>draw / erase up/down</td><td>shift: move cursor y</td></tr>
+    <tr><td><span class="dot" style="background:var(--blue)"></span><span class="dot" style="background:var(--green)"></span>quick push</td><td colspan="2">switch both between DRAW and ERASE (the cursor grows into the eraser)</td></tr>
+    <tr><td><span class="dot" style="background:#aaa"></span>quick push or turn</td><td>open QUANTIZE (push again to come back)</td><td>shift + turn: speed /4…x16</td></tr>
+    <tr><td><span class="dot" style="background:var(--orange)"></span>quick push</td><td>hold (start / stop); or turn: right on, left off</td><td>shift + turn: forward / backward / ping-pong</td></tr>
+  </table>
+  <h2>QUANTIZE page <span class="new">(new)</span></h2>
+  <table>
+    <tr><td><span class="dot" style="background:var(--blue)"></span>turn</td><td>time division (x)</td><td>shift: length in bars</td></tr>
+    <tr><td><span class="dot" style="background:var(--green)"></span>turn</td><td>scale (y)</td><td>shift: octave span</td></tr>
+    <tr><td><span class="dot" style="background:#aaa"></span>turn</td><td>TIME amount</td><td>shift: root key</td></tr>
+    <tr><td><span class="dot" style="background:var(--orange)"></span>turn</td><td>PITCH amount</td><td>shift: X OFFSET (slide the whole drawing left/right, wraps around)</td></tr>
+    <tr><td><span class="dot" style="background:#aaa"></span>quick push</td><td colspan="2">back to DRAW</td></tr>
+  </table>
+  <h2>Keyboard <span class="new">(new)</span></h2>
+  <table>
+    <tr><td>hold <span class="dot" style="background:var(--blue)"></span>+ key</td><td colspan="2">keys 1–16 jump the cursor in sixteenths of the screen, keys 17–24 in eighths (ignores quantize)</td></tr>
+    <tr><td>hold <span class="dot" style="background:var(--green)"></span>+ any key</td><td colspan="2">jump the cursor to that key's height: key 1 = bottom, the screen covers 3 octaves (ignores quantize)</td></tr>
+    <tr><td>key alone</td><td colspan="2">same as stock: moves the cursor to that note's height</td></tr>
+  </table>
+  <h2>Lines <span class="new">(new)</span></h2>
+  <p style="margin:4px 0 0">You can draw as many separate lines as you like, and they play together. A new line starts whenever you draw after lifting the pen: after moving the cursor (Shift + blue or green, or a key jump), switching to erase, or lifting your finger. In ERASE mode, blue and green move an 8 × 8 eraser (shown as a bigger square) that removes any part of any line it passes over. Erasing through the middle of a line splits it in two.</p>
+  <p style="margin:8px 0 0">Up to 6 notes play at once. When a 7th starts, the oldest note stops, but never the highest or lowest one. A cut line shows grey and stays silent until its next gap. Quantize settings are shared by all lines.</p>
+  <p style="margin:8px 0 0">Below 100% PITCH, notes glide into each other. The lower the amount, the longer the glide (up to half a step at 0%). Gliding notes are legato (no new note starts). At 100% they snap, and a new note starts whenever the pitch changes.</p>
+  <p style="margin:8px 0 0">Quantizing doesn't change your drawing. The dim line is what you drew, and the bright line is what plays. Turn the amounts back to 0 and you get the original drawing back.</p>
+</div>
+
+<script>
+(()=>{
+const W=320,H=160;
+const cv=document.getElementById('scr'),g=cv.getContext('2d');
+g.scale(2,2);
+
+// ---------- state ----------
+const S={
+  page:'draw', shift:false, shiftLatch:false, shiftUsed:false,
+  cx:0, cy:.5, speedIdx:2, playing:false,
+  divIdx:3, bars:1, scaleIdx:1, oct:3, root:0,
+  aT:0, aP:0, bpm:110, finger:true, off:0, mode:'draw', dir:0
+};
+const SPEEDS=[{n:'/4',m:.25},{n:'/2',m:.5},{n:'x1',m:1},{n:'x2',m:2},{n:'x4',m:4},{n:'x8',m:8},{n:'x16',m:16}];
+const DIVS=[{n:'1/4',p:4},{n:'1/8',p:8},{n:'1/8T',p:12},{n:'1/16',p:16},{n:'1/16T',p:24},{n:'1/32',p:32}];
+const BARS=[1,2,4];
+const SCALES=[
+  {n:'chromatic',d:[0,1,2,3,4,5,6,7,8,9,10,11]},
+  {n:'major',d:[0,2,4,5,7,9,11]},
+  {n:'minor',d:[0,2,3,5,7,8,10]},
+  {n:'dorian',d:[0,2,3,5,7,9,10]},
+  {n:'mixolyd',d:[0,2,4,5,7,9,10]},
+  {n:'harm min',d:[0,2,3,5,7,8,11]},
+  {n:'maj pent',d:[0,2,4,7,9]},
+  {n:'min pent',d:[0,3,5,7,10]},
+  {n:'blues',d:[0,3,5,6,7,10]},
+  {n:'whole',d:[0,2,4,6,8,10]},
+];
+const BASE=48; // key 1 = C3 in this prototype
+const NOTES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const MAXV=6;  // voices: the OP-1 SDK's synth limit
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+
+// ---------- the drawing: independent lines ----------
+// Each line is a list of points in the order drawn. x is stored minus the offset at the time it was drawn, so the
+// x offset slides everything without changing it. A new line starts whenever you draw after the pen was lifted:
+// after moving the cursor (white, orange, a key jump) or lifting your finger.
+let strokes=[], pen=null;
+function penUp(){pen=null;}
+function drawTo(nx,ny){
+  if(!pen){pen={pts:[[S.cx-S.off,S.cy]]};strokes.push(pen);}
+  const pts=pen.pts,p=[nx-S.off,ny],n=pts.length;
+  if(n>=2){ // keep straight runs as one segment (a long vertical or horizontal move)
+    const a=pts[n-2],b=pts[n-1];
+    const vert=a[0]===b[0]&&b[0]===p[0], horiz=a[1]===b[1]&&b[1]===p[1]&&Math.sign(b[0]-a[0])===Math.sign(p[0]-b[0]);
+    if(vert||horiz){pts[n-1]=p;return;}
+  }
+  if(n>=1&&pts[n-1][0]===p[0]&&pts[n-1][1]===p[1]) return;
+  pts.push(p);
+}
+// ---------- eraser: removes any part of any line inside the cursor square ----------
+const ER=4;   // half-size of the eraser in screen units: 8 x 8 (the drawing cursor stays 6 x 6)
+function clipT(p,q,x0,x1,y0,y1){ // the part of segment p->q inside the box, as [t0,t1], or null (Liang-Barsky)
+  let t0=0,t1=1; const dx=q[0]-p[0],dy=q[1]-p[1];
+  for(const [pp,qq] of [[-dx,p[0]-x0],[dx,x1-p[0]],[-dy,p[1]-y0],[dy,y1-p[1]]]){
+    if(pp===0){ if(qq<0) return null; continue; }
+    const t=qq/pp; if(pp<0){ if(t>t1) return null; if(t>t0) t0=t; } else { if(t<t0) return null; if(t<t1) t1=t; }
+  }
+  return t0<t1||(dx===0&&dy===0)?[t0,t1]:null;
+}
+function eraseAt(cx,cy){
+  const hy=ER/H, at=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+  for(const sh of [0,-W,W]){
+    const x0=cx-S.off+sh-ER,x1=cx-S.off+sh+ER,y0=cy-hy,y1=cy+hy;
+    const next=[];
+    for(const st of strokes){
+      const P=st.pts; let cur=[];
+      const flush=()=>{ if(cur.length>=2) next.push({pts:cur}); cur=[]; };
+      if(P.length===1){ const p=P[0]; if(!(p[0]>=x0&&p[0]<=x1&&p[1]>=y0&&p[1]<=y1)) next.push(st); continue; }
+      for(let k=0;k+1<P.length;k++){
+        const p=P[k],q=P[k+1],c=clipT(p,q,x0,x1,y0,y1);
+        if(!cur.length) cur.push(p.slice());
+        if(!c){ cur.push(q.slice()); continue; }
+        if(c[0]>0) cur.push(at(p,q,c[0]));
+        flush();
+        if(c[1]<1){ cur.push(at(p,q,c[1])); cur.push(q.slice()); }
+      }
+      flush();
+    }
+    strokes=next;
+  }
+  pen=null;
+}
+
+// ---------- tracks: what plays ----------
+// Every place a line crosses a column is a note. A line that runs back over itself crosses twice there, so each line
+// gives one track per crossing (1st, 2nd...). Tracks are what get quantized, voiced and drawn as the playing line.
+let tracks=[], rowList=[];
+function steps(){return S.bars*DIVS[S.divIdx].p;}
+function rows(){ // allowed semitone offsets above root within span
+  const span=S.oct*12,out=[];
+  for(let o=0;o<=S.oct;o++) for(const d of SCALES[S.scaleIdx].d){const s=o*12+d; if(s<=span) out.push(s);}
+  return out;
+}
+function crossings(st,u){ // heights where line st crosses stored x = u, in drawing order
+  const out=[],P=st.pts;
+  for(let k=0;k+1<P.length;k++){
+    const [x0,y0]=P[k],[x1,y1]=P[k+1]; if(x0===x1) continue;
+    const lo=Math.min(x0,x1),hi=Math.max(x0,x1);
+    if(u>=lo&&u<hi) out.push(lerp(y0,y1,(u-x0)/(x1-x0)));
+  }
+  return out;
+}
+function rebuild(){
+  rowList=rows();
+  const map=new Map();
+  strokes.forEach((st,si)=>{
+    for(let x=0;x<W;x++){
+      const u0=x+.5-S.off; let ys=[];
+      for(const u of [u0,u0-W,u0+W]) ys=ys.concat(crossings(st,u));
+      ys.forEach((y,r)=>{const key=si+':'+r; if(!map.has(key)) map.set(key,{key,view:new Float32Array(W).fill(NaN)}); map.get(key).view[x]=y;});
+    }
+  });
+  tracks=[...map.values()];
+  const n=steps(),sw=W/n;
+  for(const t of tracks){
+    t.stepVals=new Array(n);
+    for(let s=0;s<n;s++){
+      const a=Math.floor(s*sw),b=Math.max(a+1,Math.floor((s+1)*sw));
+      let sum=0,c=0;
+      for(let x=a;x<b&&x<W;x++){if(!isNaN(t.view[x])){sum+=t.view[x];c++;}}
+      t.stepVals[s]= c/(b-a)>=.5 ? sum/c : NaN;
+    }
+    t.disp=new Float32Array(W);
+  }
+  buildDisp();
+}
+function snapY(y){
+  const span=S.oct*12,semi=y*span;
+  let best=rowList[0];for(const r of rowList) if(Math.abs(r-semi)<Math.abs(best-semi)) best=r;
+  return best/span;
+}
+const FREE_SPAN=36; // ASSUMPTION: the screen spans 3 octaves (key 1 = bottom) — verify vs stock Sketch
+function outT(t,x){ // time-quantized y of track t at column x
+  x=clamp(Math.floor(x),0,W-1);
+  const r=t.view[x],s=t.stepVals[Math.floor(x/(W/steps()))];
+  if(isNaN(r)&&isNaN(s)) return NaN;
+  if(isNaN(r)) return S.aT>.5? s : NaN;
+  if(isNaN(s)) return S.aT>.5? NaN : r;
+  return lerp(r,s,S.aT);
+}
+function out(t,x){ const y=outT(t,x); return isNaN(y)?NaN:lerp(y,snapY(y),S.aP); }
+function outMidi(t,x){ const y=outT(t,x); return isNaN(y)?NaN:BASE+lerp(y*FREE_SPAN, S.root+snapY(y)*S.oct*12, S.aP); }
+
+// ---------- slew: glide time grows as pitch amount drops (0 at 100%, up to half a step at 0%) ----------
+function loopDur(){return S.bars*(4*60/S.bpm)/SPEEDS[S.speedIdx].m;}
+function slewTC(){return (1-S.aP)*0.5*loopDur()/steps();}
+function buildDisp(){ // the same one-pole slew across the screen, per track, so the line shows the bend
+  const tcCols=slewTC()/loopDur()*W, plain=tcCols<0.3||S.aT<0.02, a=plain?1:1-Math.exp(-1/tcCols);
+  for(const t of tracks){
+    let v=NaN;
+    for(let pass=0;pass<(plain?1:2);pass++) for(let x=0;x<W;x++){
+      const o=out(t,x);
+      if(isNaN(o)) v=NaN; else v=(isNaN(v)||plain)?o:v+(o-v)*a;
+      if(pass===(plain?0:1)) t.disp[x]=v;
+    }
+  }
+}
+
+// ---------- demo: three overlapping lines ----------
+function demo(){
+  strokes=[];pen=null;
+  const L=pts=>strokes.push({pts:pts.map(([x,y])=>[x-S.off,y])});
+  const top=[];for(let x=8;x<=312;x+=4) top.push([x,.62+.22*Math.sin(x/W*Math.PI*3)+.05*Math.sin(x/9)]);
+  L(top);                                                        // a wavy melody across the top
+  L([[10,.18],[70,.18],[70,.3],[140,.3],[140,.12],[230,.12],[230,.24],[300,.24]]);   // an etch-a-sketch bass line
+  L([[290,.5],[250,.42],[215,.48],[185,.38]]);                   // a short line drawn right to left
+  rebuild();
+}
+
+// ---------- knobs ----------
+function tick(k,d){ // d = +1/-1 detent
+  const sh=S.shift; if(sh) S.shiftUsed=true;
+  if(k==='white'&&S.swallow){const t=performance.now();if(t<S.swallow){S.swallow=t+150;return;}S.swallow=0;}   // the rest of the turn that opened QUANTIZE
+  if(S.page==='draw'){
+    if(!sh){                       // blue / green draw or erase, by the shared mode (a quick push of either flips it)
+      if(S.mode==='draw'){
+        if(k==='blue'){const nx=clamp(S.cx+d*2,0,W-1);if(nx!==S.cx){drawTo(nx,S.cy);S.cx=nx;}}
+        if(k==='green'){const ny=clamp(S.cy+d*0.02,0,1);if(ny!==S.cy){drawTo(S.cx,ny);S.cy=ny;}}
+      }else{
+        if(k==='blue'){const nx=clamp(S.cx+d*2,0,W-1);eraseAt(S.cx,S.cy);S.cx=nx;eraseAt(S.cx,S.cy);}
+        if(k==='green'){const ny=clamp(S.cy+d*0.02,0,1);eraseAt(S.cx,S.cy);S.cy=ny;eraseAt(S.cx,S.cy);}
+      }
+      // red: hold, as the stock sequencers (right on, left off); white: a turn opens QUANTIZE, like turning HOLD on
+      if(k==='white'){S.page='quant';penUp();S.swallow=performance.now()+150;rebuild();labels();return;}
+      if(k==='orange'){ if(d>0&&!S.playing) start(); if(d<0&&S.playing) stop(); }
+    }else{                         // Shift: blue / green move the cursor; white speed; red play direction
+      if(k==='blue'){S.cx=clamp(S.cx+d*2,0,W-1);penUp();}
+      if(k==='green'){S.cy=clamp(S.cy+d*0.02,0,1);penUp();}
+      if(k==='white'){S.speedIdx=clamp(S.speedIdx+d,0,SPEEDS.length-1);}
+      if(k==='orange'){S.dir=clamp(S.dir+d,0,DIRS.length-1);}
+    }
+  }else{
+    if(!sh){
+      if(k==='blue') S.divIdx=clamp(S.divIdx+d,0,DIVS.length-1);
+      if(k==='green') S.scaleIdx=clamp(S.scaleIdx+d,0,SCALES.length-1);
+      if(k==='white') S.aT=clamp(S.aT+d*.02,0,1);
+      if(k==='orange') S.aP=clamp(S.aP+d*.02,0,1);
+    }else{
+      if(k==='blue') S.bars=BARS[clamp(BARS.indexOf(S.bars)+d,0,BARS.length-1)];
+      if(k==='green') S.oct=clamp(S.oct+d,1,4);
+      if(k==='white') S.root=clamp(S.root+d,-48,59);   // past B: C+1, below C: B-1 (C-4 .. B+4)
+      if(k==='orange'){S.off=((S.off+d*2)%W+W)%W;}
+    }
+  }
+  rebuild(); labels();
+}
+function tap(k){                   // a quick push: on and off in under QUICK ms, no turn or key in between
+  if(k==='orange'){if(S.page==='draw'&&!S.shift){S.playing?stop():start();labels();}return;}     // red: hold (start / stop), draw page only
+  if(k==='white'){S.page=S.page==='draw'?'quant':'draw';labels();return;}   // white: quantize in and out
+  if(S.page==='draw'&&(k==='blue'||k==='green')){S.mode=S.mode==='draw'?'erase':'draw';penUp();labels();}
+}
+const QUICK=250;
+const DIRS=[{n:'forward',s:'FWD'},{n:'backward',s:'BWD'},{n:'ping-pong',s:'PING'}];
+document.querySelectorAll('.knob').forEach(el=>{
+  const k=el.dataset.k; let st=null,acc=0,rot=0,moved=0; el._held=()=>!!st&&moved<6; el._used=false;
+  const SENS={blue:6,green:6,white:6,orange:6};
+  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);st={x:e.clientX,y:e.clientY,t:performance.now()};acc=0;moved=0;el._used=false;el.classList.add('pressed');ensureAudio();});
+  el.addEventListener('pointermove',e=>{
+    if(!st) return;
+    const dx=e.clientX-st.x,dy=e.clientY-st.y; st.x=e.clientX;st.y=e.clientY;
+    const d=dx-dy; acc+=d; moved+=Math.abs(d);
+    const unit = (S.page==='quant' && (k==='blue'||k==='green'||(S.shift&&k!=='orange'))) || (S.page==='draw'&&S.shift&&(k==='white'||k==='orange')) ? 22 : SENS[k];
+    while(Math.abs(acc)>=unit){const s=Math.sign(acc);acc-=s*unit;rot+=s*12;el.style.transform=`rotate(${rot}deg)`;tick(k,s);}
+  });
+  const end=e=>{
+    if(!st) return; el.classList.remove('pressed');
+    if(moved<6&&performance.now()-st.t<QUICK&&!el._used) tap(k);
+    el.style.transform=`rotate(${rot}deg)`; st=null;
+  };
+  el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end);
+});
+
+// shift: hold for momentary, quick tap to latch
+const shB=document.getElementById('shift');
+let shDown=0;
+shB.addEventListener('pointerdown',e=>{shDown=performance.now();S.shift=true;S.shiftUsed=false;shB.classList.add('on');labels();});
+shB.addEventListener('pointerup',e=>{
+  const quick=performance.now()-shDown<300&&!S.shiftUsed;
+  if(quick){S.shiftLatch=!S.shiftLatch;}
+  else S.shiftLatch=false;
+  S.shift=S.shiftLatch; shB.classList.toggle('on',S.shift); shB.textContent=S.shiftLatch?'SHIFT (latched)':'SHIFT'; labels();
+});
+
+// finger drawing on screen (prototype convenience)
+let fp=null;
+function cvPos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:1-(e.clientY-r.top)/r.height};}
+cv.addEventListener('pointerdown',e=>{if(!S.finger)return;cv.setPointerCapture(e.pointerId);fp=cvPos(e);fp.x=clamp(fp.x,0,W-1);fp.y=clamp(fp.y,0,1);penUp();S.cx=fp.x;S.cy=fp.y;});
+cv.addEventListener('pointermove',e=>{if(!fp)return;const p=cvPos(e);p.x=clamp(p.x,0,W-1);p.y=clamp(p.y,0,1);
+  if(Math.abs(p.x-fp.x)+Math.abs(p.y-fp.y)*H<1.5) return;   // thin out the points
+  drawTo(p.x,p.y);fp=p;S.cx=p.x;S.cy=p.y;rebuild();});
+const fend=()=>{fp=null;penUp();};cv.addEventListener('pointerup',fend);cv.addEventListener('pointercancel',fend);
+
+document.getElementById('finger').onclick=e=>{S.finger=!S.finger;e.target.classList.toggle('on',S.finger);e.target.textContent='finger draw: '+(S.finger?'on':'off');};
+document.getElementById('click').onclick=e=>{ensureAudio();clickOn=!clickOn;e.target.classList.toggle('on',clickOn);e.target.textContent='click: '+(clickOn?'on':'off');};
+document.getElementById('shake').onclick=()=>{strokes=[];penUp();Object.assign(S,{divIdx:3,bars:1,scaleIdx:1,oct:3,root:0,aT:0,aP:0,off:0,cx:0,cy:.5});rebuild();labels();};   // lines, the QUANTIZE page and the cursor
+document.getElementById('demo').onclick=()=>demo();
+document.getElementById('play').onclick=()=>{ensureAudio();S.playing?stop():start();};
+const bpmI=document.getElementById('bpm');bpmI.oninput=()=>{S.bpm=+bpmI.value;document.getElementById('bpmv').textContent=S.bpm;buildDisp();};
+
+// ---------- keyboard (24 keys, 2 octaves) ----------
+const KB=document.getElementById('kb');
+const isBlack=i=>[1,3,6,8,10].includes(i%12);
+const whites=[];for(let i=0;i<24;i++) if(!isBlack(i)) whites.push(i);
+const ww=100/whites.length;
+const knobEl=c=>document.querySelector('.knob.'+c);
+const keys=[];
+for(let i=0;i<24;i++){
+  const d=document.createElement('div');d.className='key '+(isBlack(i)?'b':'w');
+  if(isBlack(i)){const wi=whites.filter(w=>w<i).length;d.style.left=(wi*ww-ww*.32)+'%';d.style.width=(ww*.64)+'%';}
+  else{const wi=whites.indexOf(i);d.style.left=(wi*ww+.4)+'%';d.style.width=(ww-.8)+'%';}
+  d.innerHTML=i<16?'<span class="n">'+(i+1)+'</span>':'<span class="n" style="color:var(--green)">⅛'+(i-15)+'</span>';
+  d.addEventListener('pointerdown',e=>{e.preventDefault();d.classList.add('down');keyDown(i);});
+  const up=()=>d.classList.remove('down');d.addEventListener('pointerup',up);d.addEventListener('pointercancel',up);d.addEventListener('pointerleave',up);
+  KB.appendChild(d);keys.push(d);
+}
+function rootName(){const pc=((S.root%12)+12)%12,o=(S.root-pc)/12;return NOTES[pc]+(o>0?'+'+o:o<0?String(o):'');}
+function keyDown(i){
+  ensureAudio();
+  if(S.page==='quant'&&S.shift){S.root=i;S.shiftUsed=true;blip(BASE+i);labels();return;}   // ROOT showing: a key sets root and octave (key 1 = C here)
+  const xHeld=['blue'].find(c=>knobEl(c)._held()), yHeld=['green'].find(c=>knobEl(c)._held());   // hold blue (x) or green (y) + a key
+  if(xHeld){ // jump cursor to 1/16 of the width, ignoring quantize
+    knobEl(xHeld)._used=true;
+    S.cx=clamp(i<16 ? i*W/16 : (i-16)*W/8, 0, W-1); // keys 1-16: sixteenths, 17-24: eighths
+  }
+  if(yHeld||!xHeld){ // stock Sketch already moves y from the keyboard; holding the y knob does the same
+    if(yHeld) knobEl(yHeld)._used=true;
+    S.cy=i/FREE_SPAN; // the key's own height in the 3-octave range, ignoring quantize
+    blip(BASE+i);
+  }
+  penUp();
+  labels();
+}
+function blip(m){
+  if(!ac||S.playing) return;
+  const v=voices[0],now=ac.currentTime;v.osc.frequency.setValueAtTime(440*Math.pow(2,(m-69)/12),now);
+  v.amp.gain.cancelScheduledValues(now);v.amp.gain.setValueAtTime(.15,now);v.amp.gain.setTargetAtTime(0,now+.08,.05);
+}
+
+// ---------- labels ----------
+function labels(){
+  const L=document.getElementById('labels');
+  const pct=v=>Math.round(v*100)+'%';
+  const n=steps(),r=rowList.length;
+  let a;
+  if(S.page==='draw'){
+    const m=S.mode==='draw'?'DRAW':'ERASE';
+    a=S.shift?[
+      ['blue','MOVE X',''],['green','MOVE Y',''],['white','SPEED',SPEEDS[S.speedIdx].n],['orange','PLAY',DIRS[S.dir].n]
+    ]:[
+      ['blue',m+' X','push: draw / erase'],['green',m+' Y','push: draw / erase'],['white','QUANT','',S.aT>0||S.aP>0],['orange','HOLD','',S.playing]
+    ];
+  }else{
+    a=S.shift?[
+      ['blue','LENGTH',S.bars+' bar'+(S.bars>1?'s':'')],['green','OCTAVES',S.oct],['white','ROOT',rootName()],['orange','X OFFSET',(S.off/(W/n)).toFixed(1)+' steps']
+    ]:[
+      ['blue','DIVISION',DIVS[S.divIdx].n+' · '+n+' steps'],['green','SCALE',SCALES[S.scaleIdx].n+' · '+r+' rows'],['white','TIME AMT',pct(S.aT)],['orange','PITCH AMT',pct(S.aP)]
+    ];
+  }
+  L.innerHTML=a.map(([c,t,v,on])=>`<div class="lab ${c}"><b${on===false?' class="off"':''}>${t}</b><span class="v">${v}</span></div>`).join('');   // QUANT and HOLD: full colour on, dim off
+  document.getElementById('play').textContent=S.playing?'■ stop':'▶ play';
+}
+
+// ---------- audio: up to 6 voices ----------
+let ac=null,master,voices=[],t0=0;
+function ensureAudio(){
+  if(ac) {if(ac.state==='suspended')ac.resume();return;}
+  try{
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    master=ac.createDynamicsCompressor();master.connect(ac.destination);
+    for(let i=0;i<MAXV;i++){
+      const osc=ac.createOscillator();osc.type='sawtooth';
+      const filt=ac.createBiquadFilter();filt.type='lowpass';filt.frequency.value=1800;filt.Q.value=4;
+      const amp=ac.createGain();amp.gain.value=0;
+      osc.connect(filt).connect(amp).connect(master);osc.start();
+      voices.push({osc,amp,key:null,midi:-999,step:-1,born:0});
+    }
+  }catch(e){ac=null;}
+}
+let clickOn=false,nextBeat=0,beatN=0;
+const muted=new Set();   // tracks cut by voice stealing; they stay off until their next gap
+function start(){ensureAudio();if(!ac)return;S.playing=true;t0=ac.currentTime+.05;nextBeat=t0;beatN=0;muted.clear();labels();}
+function clickAt(t,acc){const o=ac.createOscillator(),gn=ac.createGain();o.frequency.value=acc?1760:1100;gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(acc?.35:.2,t+.001);gn.gain.exponentialRampToValueAtTime(.001,t+.035);o.connect(gn).connect(ac.destination);o.start(t);o.stop(t+.05);}
+function schedClicks(){const beat=60/S.bpm;if(nextBeat<ac.currentTime-.2){nextBeat=ac.currentTime;}while(nextBeat<ac.currentTime+.12){if(clickOn) clickAt(Math.max(nextBeat,ac.currentTime),beatN%4===0);nextBeat+=beat;beatN++;}}
+function release(v,now){v.amp.gain.cancelScheduledValues(now);v.amp.gain.setTargetAtTime(0,now,.01);v.key=null;}
+function stop(){S.playing=false;if(ac)for(const v of voices)release(v,ac.currentTime);labels();}
+function attack(v,now){v.amp.gain.cancelScheduledValues(now);v.amp.gain.setValueAtTime(0,now);v.amp.gain.linearRampToValueAtTime(.16,now+.004);v.amp.gain.setTargetAtTime(S.aT>=.98?.06:.12,now+.01,.08);}
+let playX=-1;
+function audioTick(){
+  if(!S.playing||!ac){playX=-1;return;}
+  schedClicks();
+  const now=ac.currentTime, raw=(now-t0)/loopDur();
+  let ph=raw%1;
+  if(S.dir===1) ph=1-ph;                                 // backward
+  if(S.dir===2){const p2=raw%2; ph=p2<1?p2:2-p2;}        // ping-pong: there and back, one loop each way
+  playX=Math.min(ph*W,W-1e-6);
+  const st=Math.floor(playX/(W/steps()));
+  // what every track wants to play right now
+  const want=new Map();
+  for(const t of tracks){const m=outMidi(t,playX); if(isNaN(m)) muted.delete(t.key); else if(!muted.has(t.key)) want.set(t.key,m);}
+  // voices whose track went silent end
+  for(const v of voices) if(v.key!==null&&!want.has(v.key)) release(v,now);
+  // the highest and lowest wanted notes are never cut
+  let hiK=null,loK=null;for(const [k,m] of want){if(hiK===null||m>want.get(hiK))hiK=k;if(loK===null||m<want.get(loK))loK=k;}
+  for(const [k,m] of want){
+    let v=voices.find(v=>v.key===k), fresh=false;
+    if(!v){
+      v=voices.find(v=>v.key===null);
+      if(!v){ // all 6 busy: cut the oldest note that isn't the top or bottom line
+        const cand=voices.filter(v=>v.key!==hiK&&v.key!==loK).sort((a,b)=>a.born-b.born)[0];
+        if(!cand){muted.add(k);continue;}
+        muted.add(cand.key); v=cand;
+      }
+      v.key=k; v.born=now; fresh=true;
+    }
+    const f=440*Math.pow(2,(m-69)/12);
+    if(fresh){v.osc.frequency.setValueAtTime(f,now);attack(v,now);v.midi=m;}
+    else{
+      v.osc.frequency.setTargetAtTime(f,now,Math.max(.004,slewTC()));
+      // at 100% time and pitch a pitch change is a fresh note; below that it's legato
+      if(S.aT>=.98&&S.aP>=.98&&st!==v.step&&Math.abs(m-v.midi)>.05) attack(v,now);
+      if(st!==v.step) v.midi=m;
+    }
+    v.step=st;
+  }
+}
+
+// ---------- render ----------
+function render(){
+  audioTick();
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
+  const n=steps(),sw=W/n,span=S.oct*12;
+  // quantize grid, brighter as the amounts go up
+  const showQ=S.page==='quant'||S.aT>0||S.aP>0;
+  if(showQ){
+    const at=S.page==='quant'?Math.max(.18,S.aT):S.aT, ap=S.page==='quant'?Math.max(.18,S.aP):S.aP;
+    g.lineWidth=.6;
+    for(let s=0;s<=n;s++){const x=s*sw;const beat=(s%(DIVS[S.divIdx].p/4))===0;g.strokeStyle=`rgba(47,111,214,${(beat?.55:.3)*at})`;g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke();}
+    for(const r of rowList){const y=H-r/span*H;g.strokeStyle=`rgba(34,165,91,${(r%12===0?.7:.35)*ap})`;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();}
+  }
+  // what you drew (exact, vertical moves included); dim once quantizing changes what plays
+  const quant=S.aT>0||S.aP>0;
+  g.lineWidth=quant?1:1.6; g.strokeStyle=quant?'rgba(255,255,255,.22)':'#fff';
+  for(const st of strokes) for(const sh of [-W,0,W]){
+    g.beginPath();st.pts.forEach(([x,y],i)=>{const px=x+S.off+sh,py=H-y*H;i?g.lineTo(px,py):g.moveTo(px,py);});g.stroke();
+  }
+  // what plays: one line per track; tracks cut by voice stealing show grey
+  if(quant) for(const t of tracks){
+    g.strokeStyle=muted.has(t.key)?'rgba(255,255,255,.35)':'#fff';g.lineWidth=1.6;g.beginPath();let on=false;
+    for(let x=0;x<W;x++){const y=t.disp[x];if(isNaN(y)){on=false;continue;}const py=H-y*H;on?g.lineTo(x,py):g.moveTo(x,py);on=true;}
+    g.stroke();
+  }
+  // cursor
+  const cx=S.cx,cy=H-S.cy*H;
+  const erasing=S.mode==='erase'&&S.page==='draw'&&!S.shift, cs=erasing?ER:3;
+  if(erasing){g.fillStyle='rgba(242,106,27,.35)';g.fillRect(cx-cs,cy-cs,cs*2,cs*2);}
+  g.strokeStyle='#f26a1b';g.lineWidth=1;g.strokeRect(cx-cs,cy-cs,cs*2,cs*2);
+  // playhead
+  if(playX>=0){g.strokeStyle='rgba(255,255,255,.6)';g.beginPath();g.moveTo(playX,0);g.lineTo(playX,H);g.stroke();
+    const xi=clamp(Math.floor(playX),0,W-1);
+    for(const v of voices){if(v.key===null)continue;const t=tracks.find(t=>t.key===v.key);if(!t)continue;const y=quant?t.disp[xi]:t.view[xi];if(isNaN(y))continue;g.fillStyle='#f26a1b';g.beginPath();g.arc(playX,H-y*H,3,0,7);g.fill();}}
+  // header
+  g.font='9px ui-monospace,monospace';g.fillStyle=S.page==='quant'?'#fff':'#f26a1b';   // as the plugin: red SKETCH+, white QUANTIZE, nothing else
+  g.fillText(S.page==='quant'?'QUANTIZE':'SKETCH+',4,10);
+  if(S.page==='quant'){g.fillStyle='rgba(150,150,165,.66)';g.fillText('PUSH TO TOGGLE',4+g.measureText('QUANTIZE  ').width,10);}
+  requestAnimationFrame(render);
+}
+demo();labels();render();
+})();
+</script>
+</body>
+</html>

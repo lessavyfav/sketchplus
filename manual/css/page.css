@@ -1,0 +1,79 @@
+/* Sketch+'s page.css on top of hundekraft's style.css and manual.css, as Heaven's Gates' landscape manual: A4 landscape,
+   a quick start, then one section to a page, text on the left and the knobs and screens on the right (Tim). */
+header .wordmark{font-size:22px}
+.manual-grid.single{display:block}
+.manual-grid.single .manual-body{max-width:1100px}
+.manual-body h3.engine{margin-top:8px}
+.manual-body .eyebrow{margin:0 0 6px}
+.manual-body h4{font-size:21px;font-weight:600;margin:30px 0 12px}
+.manual-body p{margin:0 0 10px}
+.manual-body p:has(.okey),.manual-body li:has(.okey),.screen figcaption:has(.okey),.qs-steps p:has(.okey){line-height:1.9!important}
+.manual-body .okey-text{height:2.1em;min-width:2.1em}
+.lede{font-size:15px}
+ul.tight{margin:0 0 12px;padding-left:18px}
+ul.tight li{margin:0 0 3px}
+.none{color:#b9bbb2}
+/* the sheets: two columns */
+.cols{display:grid;grid-template-columns:1.1fr 1fr;gap:0 34px;align-items:start}
+.screen{margin:4px 0 16px}
+.screen>img{max-width:100%;height:auto}
+.screen figcaption{max-width:100%}
+.cols .enccards{grid-template-columns:1fr;gap:0;margin:0;padding-top:4px}
+.cols .enccard{padding:9px 0;border-bottom:1px solid var(--line)}
+.cols .enccard p{margin:2px 0 0!important}
+.enccard .shift{margin-top:4px!important;color:var(--ink)}
+.enccard .shift b,.enccard .push b{font-size:14px}
+.figsl .l .screen>img,.figsl .l .screen figcaption{max-width:400px}
+.figs3 .r .screen{margin:0 0 10px}
+.figs3 .r .screen>img,.figs3 .r .screen figcaption{max-width:300px}
+.manual-body table{margin:2px 0 14px}
+.manual-body td{padding:6px 10px 6px 0}
+/* the quick start */
+.sk-quick h4{margin-top:10px}
+.manual-body .sk-quick ol.qs-steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 4px;padding:0}
+.sk-quick .qs-steps li{padding:10px 12px 11px;margin:0}
+.sk-quick .qs-steps li::before{display:inline;font-size:17px;letter-spacing:0;margin:0 7px 0 0}
+.sk-quick .qs-steps li>b{display:inline;font-size:14.5px;margin:0}
+.sk-quick .qs-steps b.in{display:inline;font-size:inherit;margin:0}
+.sk-quick .qs-steps p{margin-top:4px!important;line-height:1.5!important}
+.sk-quick{display:flex;flex-direction:column}
+.sk-quick .maps{display:grid;grid-template-columns:1fr 1fr;column-gap:30px;align-items:start}
+.glance{margin:12px 0 0}
+.glance h5{font-size:14px;font-weight:600;margin:0 0 4px;text-transform:none;letter-spacing:0}
+.glance table{width:100%;table-layout:fixed;border-collapse:collapse;margin:0}
+.glance col.g0{width:21.5%}
+.glance th,.glance td{text-align:left;padding:3px 8px 3px 0;border-bottom:1px solid #d9dbd2;vertical-align:middle}
+.glance tbody th{font-weight:600;white-space:nowrap}
+.tabhead{font-size:14px;font-weight:600;margin:6px 0 4px;text-transform:none;letter-spacing:0}
+table.keys td:first-child{width:34%}
+ul.good li{margin:0 0 6px;max-width:900px}
+.about{break-inside:avoid;margin:26px 0 0;padding:14px 0 0;border-top:1px solid var(--ink);font-size:12.5px;color:var(--muted)}
+.about p{margin:0 0 8px}
+.about b{color:var(--ink)}
+.note p span.enc{font:inherit;font-weight:600;letter-spacing:0;text-transform:none;color:inherit}
+footer{flex-wrap:wrap}
+@media screen and (max-width:900px){.cols,.sk-quick{grid-template-columns:1fr}.manual-body .sk-quick ol.qs-steps{grid-template-columns:1fr}}
+@page{size:A4 landscape;margin:11mm 13mm 12mm}
+@media print{
+  :root,html,body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  header,footer{margin:0}
+  main{padding:0}
+  .manual-grid{border-top:0;padding-top:0}
+  .manual-grid.single .manual-body{max-width:none}
+  .manual-body{font-size:13px;line-height:1.5;padding-bottom:0}
+  .manual-body h3.engine{font-size:34px;margin-top:2px}
+  .lede{font-size:14px}
+  .sk-quick{break-after:page;height:150mm}
+  .sk-quick h4{margin:2px 0 0}
+  .sk-quick .qs-steps li,.sk-quick .qs-steps p{font-size:12px!important}
+  .glance th,.glance td{font-size:11px}
+  .glance td{letter-spacing:-.1px}
+  .sheet{break-before:page}
+  .sheet.flow{break-before:auto}
+  .sheet h4{margin:0 0 12px}
+  .sheet.flow h4{margin-top:22px}
+  .enccard p{font-size:12.5px}
+  .manual-body table{font-size:12.5px}
+  figure,.enccard,tr,.about{break-inside:avoid}
+  h4,h5{break-after:avoid}
+}
