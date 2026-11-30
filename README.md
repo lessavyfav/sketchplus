@@ -1,84 +1,113 @@
-# Sketch+ for the OP-1 (hundekraft kennel sequencer)
+<p align="center">
+  <img src="media/banner.png" alt="Sketch+, a drawn sequencer for the OP-1" width="100%">
+</p>
 
-A free-form drawn sequencer for the original OP-1 running hundekraft, after the stock Sketch sequencer: any number
-of independent lines, an eraser, and a non-destructive quantizer: separate TIME and PITCH amounts morph a free drawing toward a grid of beat divisions and
-scale notes, and turning them back restores the drawing exactly.
+<p align="center">
+  <a href="https://github.com/lessavyfav/sketchplus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/lessavyfav/sketchplus?style=flat-square&label=release&color=698EFF"></a>
+  <img alt="Original OP-1 with hundekraft 3.3.1 or newer" src="https://img.shields.io/badge/OP--1-hundekraft_3.3.1+-00ED95?style=flat-square">
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-E8E8EE?style=flat-square"></a>
+</p>
 
-**Download:** `sketchplus.knl`, the manual (PDF) and the source are on the [Releases](https://github.com/lessavyfav/sketchplus/releases) page.
+<h3 align="center">A free-form drawn sequencer for the original OP-1</h3>
 
-Status: 0.33, tried on the OP-1 (tilt, with EDGE and SLICK; PLAY restarts a held drawing). Requires hundekraft 3.3.1 or newer.
+<p align="center">
+  Draw any number of lines with the knobs, or by tilting the OP-1. They play as you drew them.<br>
+  A quantizer pulls them onto the beat and into a scale, as far as you like,<br>
+  and turning it back down brings the drawing back untouched.
+</p>
+
+<p align="center">
+  <a href="https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus.knl"><img alt="Download sketchplus.knl" src="https://img.shields.io/badge/download-sketchplus.knl-FF5B37?style=for-the-badge"></a>
+  &nbsp;
+  <a href="https://github.com/lessavyfav/sketchplus/releases/latest"><img alt="The manual (PDF) is on the Releases page" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
+</p>
+
+<br>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/quantize.gif" alt="The Quantize Page: TIME and PITCH turned up together from 0 to 100 % pull three lines onto the grid, then back down">
+      <p><b>Quantize, as far as you like.</b> TIME pulls the lines onto the beat, PITCH into the scale, from 0 to 100 % and back. What you drew is never lost.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/tilt.gif" alt="A wandering, looping line drawn by tilting the OP-1, wrapping round the edges with EDGE on ROLL">
+      <p><b>Tilt to draw.</b> Push white and tilt the OP-1: the cursor rolls downhill like a marble. Here EDGE is on ROLL, so the line wraps round the canvas.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="media/playmodes.gif" alt="The fully quantized lines held, the playhead ping-ponging, the Shift row reading PLAY PING">
+      <p><b>Play modes.</b> Forward, backward or ping-pong, on Shift + orange. Here the fully quantized lines ping-pong.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="media/scales.gif" alt="The tilted drawing, fully quantized, as the scale changes through all ten">
+      <p><b>10 scales.</b> The tilted drawing, fully quantized, through chromatic, major, minor, dorian, mixolydian, harmonic minor, both pentatonics, blues and whole tone.</p>
+    </td>
+  </tr>
+</table>
 
 ## Install
 
-Add `sketchplus.knl` under **Your plugins** in the [hundekraft workshop](https://hundekraft.github.io/op1-workshop/),
-press **Review changes**, send it, and press T1 on the OP-1. Then Shift + the sequencer key, turn blue to
-**sketchplus**.
+1. Download [`sketchplus.knl`](https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus.knl).
+2. In the [hundekraft workshop](https://hundekraft.github.io/op1-workshop/), add it under **Your plugins**, press **Review changes** and send it to the OP-1. Then press **T1** on the OP-1.
+3. Press Shift + **seq**, turn blue to **sketchplus**, then press **seq**.
 
-## Controls
+It needs an original OP-1 running hundekraft 3.3.1 or newer. The first time, a hand-drawn SKETCH+ is waiting on the Draw Page: shake the OP-1 to clear it.
 
-Draw any number of separate lines. Moving the cursor without drawing lifts the pen, so the next drawing starts a new
-line. Lines play together, up to 6 notes at once.
+## The knobs
 
-| Knob | Draw page: turn | Quick push | Draw + Shift: turn | Quantize page | Quantize + Shift |
-| --- | --- | --- | --- | --- | --- |
-| Blue | Open quantize | Quantize in / out | Speed (/4 .. x16) | Division | Octave span (1 .. 4) |
-| Green | Draw / erase along x (tilt on: EDGE) | Flip draw / erase | Move cursor x | Scale | Root key and octave (C-4 to B+4; a key sets it) |
-| White | Draw / erase up/down (tilt on: SLICK) | Tilt on / off | Move cursor y | TIME amount | X offset |
-| Red | Right: hold on, left: off | Hold (start / stop), draw page only | Play: forward (right), ping-pong, backward (left) | PITCH amount | Bars (1, 2, 4) |
+**The Draw Page**
 
-- Shift: hold it, or tap it (press and let go within a quarter second) to keep the Shift layer on until the next tap.
-  The pushes ignore the latch, leaving the page turns it off, and the OP-1's own Shift shortcuts still need Shift held.
-- The header names the pushes: QUANTIZE (blue), ERASE (green), TILT (white); each lights up while it's on, and ERASE
-  sweeps a light back and forth while erasing.
-- Tilt (white's push): tilting the OP-1 moves the cursor downhill, like a marble, drawing smooth lines (or erasing,
-  with erase on); with Shift it only moves. Level is however you hold it when tilt comes on, or when you come back to
-  the Draw Page, and under 3 degrees nothing moves. While tilt is on, white sets SLICK, how fast it slides (1 to 9,
-  4 to start), green sets EDGE, what happens at the canvas's edge: STOP (it stops there), ROLL (right: round to the
-  other side) or BOING (left: it bounces, each bounce smaller). Both are saved, the same for synth and drums. A shake
-  doesn't clear while tilt is on.
+| | 🔵 blue | 🟢 green | ⚪ white | 🟠 orange |
+|---|---|---|---|---|
+| **Turn** | Quantize Page | Draw X | Draw Y | Hold |
+| **Shift + turn** | Speed | Move X | Move Y | Play direction |
+| **Push** | Quantize Page | Erase / draw | Tilt on / off | Hold |
+| **Tilt on: turn** | | Edge | Slick | |
+| **Hold + key** | | Jump to a beat | Jump to a note | |
 
-- The eraser is 8 x 8 and removes any part of any line it passes over; cutting through a line splits it in two.
-- Hold green + a key: the cursor jumps along x (keys 1–16 sixteenths, keys 17–24 eighths).
-- Hold white + a key, or a key alone: the cursor jumps to that note's height (3 octaves on screen).
-- When a 7th note starts, the oldest stops, but never the highest or lowest line; a cut line waits for its next gap.
-- A new note sounds only when the pitch changes. At 100 % TIME and PITCH each change gets a fresh attack; below that
-  notes overlap (legato), so a synth with glide slides between them.
-- Below 100 % PITCH the pitch glides (as the prototype); with no pitch bend for sequencers it steps through the
-  semitones between. The screen shows the same glide.
-- Shake the OP-1 to clear the drawing, reset the quantize page to its defaults and put the cursor back at the far left, halfway up (not while tilt is on).
-- Hold and the tape: STOP lets go of hold. While holding, PLAY (the tape starting, or PLAY again while it plays)
-  starts the drawing again from its top, so it runs with the tape.
-- Off the Sketch+ page, as stock Sketch: a key plays the sequence from the top while held, transposed by its
-  distance from the root key in scale steps, so it stays in the Sketch+ scale (keys off the scale snap down).
-  Releasing the last key stops it unless hold is on.
-- Labels use the OP-1's own font (the firmware's text objects; no font data is included).
-- All lines share up to 512 points. Up to 16 tracks: past that, more lines share tracks where they are quiet.
-- A new install opens on a hand-drawn SKETCH+ (synth and drums each); a shake clears it, and that saves.
+**The Quantize Page**
 
-## Known limits
+| | 🔵 blue | 🟢 green | ⚪ white | 🟠 orange |
+|---|---|---|---|---|
+| **Turn** | Division | Scale | Time | Pitch |
+| **Shift + turn** | Octaves | Root | Offset | Bars |
+| **Push** | Draw Page | | | |
 
-- Plays whole semitones: the kennel SDK has no pitch-bend service for sequencers, so free drawing is stepped rather
-  than a smooth sweep. A core service would be needed for that.
-- Stock Sketch is unchanged; Sketch+ is a separate sequencer.
+Shift works held, or tap it to keep the Shift row on until you tap it again.
 
-## Build
+## Tilt
 
-Needs the hundekraft 3.3.1 source/SDK and a Blackfin cross compiler (bfin-elf GCC 13.3.0, binutils 2.40 used here).
+Push white for **TILT**, then tilt the OP-1: the cursor rolls downhill and draws as it goes. Level is however you hold the OP-1 when tilt comes on, and small tilts do nothing, so it stays put while you hold it still. With erase on it erases as it rolls; with Shift it only moves. A shake doesn't clear while tilt is on.
 
-```sh
-cp -r sketchplus <hundekraft-source>/ext/kennel/synth_sdk/plugins/
-cd <hundekraft-source>/ext/kennel
-python3 tools/kennel/pack.py synth_sdk/plugins/sketchplus -o build/sketchplus.knl
-```
+- **EDGE** (green): what it does at the edge of the drawing. **STOP** holds it there, **ROLL** (right) brings it round to the other side, **BOING** (left) bounces it back.
+- **SLICK** (white): how fast it slides, 1 to 9. It starts at 4: the slicker, the quicker.
 
-`toolchain/build.sh` builds the compiler from the GCC and binutils sources (Linux); `toolchain/build-mac.sh` does the same on macOS. That toolchain packs hundekraft's own
-QUANT byte-identical to the shipped `content_quant.knl`.
+<p align="center">
+  <img src="media/edge.gif" alt="EDGE: ROLL takes a line off the right edge and back in on the left, then BOING bounces one off the bottom" width="480"><br>
+  <sub>EDGE: ROLL, then BOING.</sub>
+</p>
 
-Host tests of the model (no OP-1 needed): `cd test && cc -I../sketchplus sk_test.c ../sketchplus/sk_model.c -o sk_test && ./sk_test`. `test/latch_test.c` runs the plugin's own input and screen code (its build line is at its top).
+## Playing it
 
-`prototype/sketchplus.html` is the browser prototype the design came from.
+- **Hold:** push or turn orange on the Draw Page and the drawing loops. STOP lets go. While it holds, **PLAY** starts the drawing again from its top with the tape, and so does pressing PLAY again while the tape plays.
+- **Keys:** away from the Sketch+ page, hold a key to play the drawing, transposed in the Sketch+ scale, as in the stock Sketch.
+- **Voices:** up to six notes at once, from as many lines as you like.
+- **Start over:** shake the OP-1 to clear the lines and reset the Quantize Page.
+
+## Good to know
+
+- Synth and drums each keep their own drawing and settings, and they stay after a restart.
+- A drawing holds up to 512 points across all its lines.
+- Sketch+ plays whole semitones: a sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.
+- The stock Sketch sequencer is unchanged; Sketch+ is a separate one.
+
+## More
+
+- **The manual:** the PDF is on the [Releases page](https://github.com/lessavyfav/sketchplus/releases/latest), and the same text is in [MANUAL.md](MANUAL.md).
+- **Building it and the tests:** [DEVELOPING.md](DEVELOPING.md).
 
 ## License
 
-GPL-3.0-or-later with the OP-1 firmware permission, as kennel (see hundekraft's LICENSE and NOTICE). Built on
-hundekraft's kennel SDK; structure modelled on its QUANT sequencer. Not affiliated with Teenage Engineering.
+GPL-3.0-or-later with the OP-1 firmware permission, as hundekraft's kennel (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Built on hundekraft's kennel SDK, with its structure modelled on its QUANT sequencer. Not affiliated with Teenage Engineering.

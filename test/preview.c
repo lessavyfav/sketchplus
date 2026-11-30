@@ -40,7 +40,10 @@ int main(int argc, char **argv)
     int tiltsc = strncmp(page, "tilt", 4) == 0;         /* tilt: tilt on, a looping line drawn by tilting (0.30) */
     int edgesc = !strcmp(page, "roll") ? SK_EDGE_ROLL + 1 : !strcmp(page, "boing") ? SK_EDGE_BOING + 1 : 0;   /* roll / boing:
                                                            * tilt on with that EDGE, tilted for argv[7] ms (0.33) */
-    if (!start && !dflt && !tiltsc && !edgesc && (!egg || egg_over)) {
+    const int loopsc = !strcmp(page, "loops") ? 1 : !strcmp(page, "loops-q") ? 2 : 0;   /* loops: tilt with EDGE ROLL, a
+                                                           * wandering hand that loops now and then, argv[7] ms; loops-q: all
+                                                           * of it, then the Quantize Page with scale argv[8] (0.33) */
+    if (!start && !dflt && !tiltsc && !edgesc && !loopsc && (!egg || egg_over)) {
     /* three overlapping lines, as in the prototype's demo */
     s->pen = 0; s->d.cx = 6; s->d.cy = 150;
     for (int x = 6; x <= 250; x += 4) { int y = 150 + (int)(50 * __builtin_sin(x / 256.0 * 3.14159 * 3)); sk_draw_to(s, x, y); s->d.cx = (uint8_t)x; s->d.cy = (uint8_t)y; }
@@ -62,7 +65,8 @@ int main(int argc, char **argv)
     if (tiltsc) {                                       /* a prolate cycloid, as a hand tilting in loops might */
         const uint8_t er = s->erase;                     /* drawn first, then (erase) the eraser tilted down through it */
         s->tilt = 1; s->erase = 0; s->d.cx = 17; s->d.cy = 78; s->pen = 0;
-        for (int i = 1; i <= 3000; i++) {
+        const int upto = argc > 7 ? atoi(argv[7]) : 3000;  /* argv 7: steps drawn so far (for a GIF) */
+        for (int i = 1; i <= upto && i <= 3000; i++) {
             double th = i * 31.0 / 3000, ux = 20 + 8.6 * th - 14 * __builtin_sin(th), uy = 40 - 13 * __builtin_cos(th);
             sk_tilt_to(s, (int32_t)(ux / 1.1875 * 256 + 128), (int32_t)(uy * 3 * 256 + 128), 0);
         }
@@ -83,6 +87,29 @@ int main(int argc, char **argv)
             px = b.f[0]; py = b.f[1];
         }
     }
+    if (loopsc) {                                       /* the plugin's own steps, as in edgesc */
+        const int ms = loopsc == 2 ? 10500 : argc > 7 ? atoi(argv[7]) : 0;
+        s->tilt = 1; s->d.edge = SK_EDGE_ROLL; s->pen = 0; s->d.cx = 20; s->d.cy = 96;
+        sk_ball b = { { s->d.cx * 256 + 128, s->d.cy * 256 + 128 }, { 0, 0 }, { 0, 0 }, { 0, 0 } };
+        int32_t px = b.f[0], py = b.f[1];
+        static const double loop_at[5] = { 1.4, 3.5, 5.3, 7.4, 9.5 };   /* a full turn of the wrist, now and then */
+        for (int t = 0; t + 16 <= ms; t += 16) {
+            const double sec = t / 1000.0;
+            double th = 0.5 * __builtin_cos(1.1 * sec);                  /* wandering right, up and down about where it began */
+            for (int k = 0; k < 5; k++) {                                /* each loop: a smooth 360 over 1.2 s */
+                double u = (sec - loop_at[k]) / 1.2; u = u < 0 ? 0 : u > 1 ? 1 : u;
+                th += 6.2831853 * u * u * (3 - 2 * u);
+            }
+            const double m = 16384 * __builtin_sin((15 + 3 * __builtin_sin(0.37 * sec)) * 3.14159265 / 180);
+            sk_ball_step(&b, (int)(m * __builtin_cos(th)), (int)(m * __builtin_sin(th)), s->d.slick, s->d.edge, 160);
+            int32_t fx = b.f[0], fy = b.f[1];
+            if ((fx >> 8) == s->d.cx && (fy >> 8) == s->d.cy) sk_tilt_to(s, fx, fy, 0);
+            else if (sk_tilt_path(s, &fx, &fy, px, py, 0)) { b.f[0] = fx; b.f[1] = fy; }
+            px = b.f[0]; py = b.f[1];
+        }
+        if (loopsc == 2) { s->page = SK_PAGE_QUANT; s->d.scale = (uint8_t)(argc > 8 ? atoi(argv[8]) : 1); }
+        fprintf(stderr, "loops: %d points, %d lines\n", s->d.npt, sk_lines(&s->d));
+    }
     sk_build(s); sk_swap(s);
     if (egg) {
         /* egg-tr / -bl / -br: the other corners (0.28) */
@@ -92,7 +119,12 @@ int main(int argc, char **argv)
         host_cycles += (uint32_t)(argc > 7 ? atoi(argv[7]) : 0) * 400000u;
         if (strstr(page, "-q")) { s->erase = 0; s->page = SK_PAGE_QUANT; }   /* egg...-q: then on the Quantize Page, erasing off (0.29) */
     }
-    if (!start && !dflt && !egg && !edgesc) {
+    if (!strncmp(page, "play", 4)) {                    /* play: held, the player run argv[7] ticks from the top (0.33);
+                                                         * play-ping: ping-pong */
+        if (!strcmp(page, "play-ping")) s->d.dir = SK_PING;
+        sk_play(s, 1);
+        for (int t = argc > 7 ? atoi(argv[7]) : 0; t > 0; t--) sk_tick(s, 0);
+    } else if (!start && !dflt && !egg && !edgesc && !loopsc) {
         s->playing = 1; s->pos = 140;
         for (int i = 0; i < 3; i++) s->v[i].trk = (int8_t)i;
     }
