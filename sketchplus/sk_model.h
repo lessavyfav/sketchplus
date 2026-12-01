@@ -44,7 +44,8 @@ enum { SK_FWD, SK_BWD, SK_PING, SK_DIRS };
 #define SK_SPEEDS 7                   /* /4 /2 x1 x2 x4 x8 x16 */
 #define SK_DIVS 6                     /* 1/4 1/8 1/8T 1/16 1/16T 1/32 */
 #define SK_BARS 3                     /* 1 2 4 */
-#define SK_SCALES 10
+#define SK_SCALES 11                  /* 0 CHROM .. 9 WHOLE (as saved), 10 INT: the OP-1's own key and scale (0.34) */
+#define SK_SCALE_INT 10
 
 typedef struct { int16_t x; uint8_t y; uint8_t first; } sk_pt;   /* x as drawn minus the offset then; first: a line starts */
 
@@ -107,6 +108,11 @@ int sk_root_key(const sk_draw *d);                 /* the lowest key with the ro
 char *sk_root_name(const sk_draw *d, char *out);   /* "C", "C+1", "A#-2" */
 void sk_key_root(sk_state *s, int key, int octave); /* a key sets the root and its octave (the OP-1 octave counts) */
 int sk_lines(const sk_draw *d);
+/* INT (0.34, Tim): the OP-1's own key and scale, as hundekraft's Scale (or else Chord) sets them; the player keeps it up
+ * to date (sketchplus.c, from op1_harmony_context). valid 0: neither is on, and INT plays every note from Sketch+'s
+ * own root. sk_follows: INT is following a key now (ROOT shows it, dimmed, and can't change) */
+void sk_set_harmony(int valid, int root, int mask);
+int sk_follows(const sk_draw *d);
 int sk_time(const sk_draw *d, const sk_tracks *t, int k, int x);    /* height after time quantizing, or -1 */
 int sk_show(const sk_draw *d, const sk_tracks *t, int k, int x);    /* height as drawn on screen, or -1 */
 int sk_pitch(const sk_draw *d, const sk_tracks *t, int k, int x);   /* note to play (semitones above key 1), or -1 */
@@ -120,6 +126,28 @@ void sk_erase_at(sk_state *s, int x, int y);
 void sk_clear(sk_state *s);
 void sk_quant_defaults(sk_draw *d);
 void sk_shake(sk_state *s);                  /* clear the lines, reset the QUANTIZE page, cursor to far left, halfway up */
+/* shake the liquid (0.35, Tim: like drawing on a dish of thick liquid and shaking it): the drawing rides a slow,
+ * viscous flow that the OP-1's movement pushes, the middle more than by the walls (the canvas's edges, which stop it),
+ * unevenly, so it warps smoothly rather than sliding as a whole; it's thick and stays where it's pushed (0.36: nothing
+ * pulls it back, so shaking shapes it). When it starts, long strokes get points along them, so they curve. Stretched too far, a line
+ * tears there (Tim: the drawing can break apart), and its pieces drift apart. */
+#define SK_FX 33                                 /* the flow's grid: every 8 columns ... */
+#define SK_FY 9                                  /* ... and every 30 heights, walls included */
+typedef struct {
+    int32_t u[SK_FY][SK_FX], v[SK_FY][SK_FX];    /* the flow, 1/256 screen units a frame (x right, y up) */
+    int32_t px[SK_MAX_PTS], py[SK_MAX_PTS];      /* each point where it has been carried: 1/256 column, 1/256 height */
+    uint16_t rest[SK_MAX_PTS];                   /* the segment ending at each point, as long as it was (1/48 units) */
+    int32_t gx, gy;                              /* the pour: gravity along the dish, eased in and out (1/16384 g) */
+    uint16_t np; uint8_t on;                     /* on: flowing (np points carried) */
+    uint32_t seed, t;                            /* the unevenness, new each time it starts, and its drift */
+} sk_fluid;
+void sk_fluid_reset(sk_fluid *f);                /* still, at once (tilt mode, a clear, the other mode) */
+/* one frame: (ax, ay) the push, screen axes (x right, y up), 1/16384 g; (gx, gy) gravity along the dish, downhill, while
+ * it's shaken (Tim: a tilted shake pours the drawing that way, like gravity on the liquid; it doesn't slosh back);
+ * all 0 to let it coast and settle. If the drawing changed since the last frame it carries what's there now. 1 when
+ * anything moved */
+int sk_fluid_step(sk_fluid *f, sk_state *s, int ax, int ay, int gx, int gy);
+void sk_quant_snap(sk_state *s, int knob);   /* Quantize Page push, white TIME / orange PITCH: to 100, or from 100 to 0 (0.39) */
 void sk_default(sk_state *s);                /* the drawing a new install opens on: Tim's SKETCH+ and a pencil (0.27) */
 int sk_egg(sk_state *s, int corner);         /* erased into a corner (0 top left, 1 top right, 2 bottom left, 3 bottom right): its drawing replaces this one */
 /* tilt (0.30, Tim). sk_tilt_to: the cursor goes to x, y (any column and height). Drawing, the line stays one straight

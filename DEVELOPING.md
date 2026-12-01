@@ -1,6 +1,6 @@
 # Developing Sketch+
 
-The plugin's source is in `sketchplus/`: `sk_model.c` / `.h` (the drawing, the tracks, the quantizer, tilt, saving) and `sketchplus.c` (the sequencer type, its input, the screen). The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`.
+The plugin's source is in `sketchplus/`: `sk_model.c` / `.h` (the drawing, the tracks, the quantizer, tilt, the shaking liquid, saving) and `sketchplus.c` (the sequencer type, its input, the shake detector, the screen). The latest build is committed at the repository's root as `sketchplus.knl`, replaced with each release. The user manual is [MANUAL.md](MANUAL.md); its page and PDF are built in `manual/`.
 
 ## Build
 
@@ -19,14 +19,14 @@ python3 tools/kennel/pack.py synth_sdk/plugins/sketchplus -o build/sketchplus.kn
 Host tests of the model (no OP-1 needed):
 
 ```sh
-cd test && cc -I../sketchplus sk_test.c ../sketchplus/sk_model.c -o sk_test && ./sk_test
+cd test && cc -I../sketchplus sk_test.c ../sketchplus/sk_model.c -lm -o sk_test && ./sk_test
 ```
 
-`test/latch_test.c` runs the plugin's own input and screen code (its build line is at its top).
+`test/latch_test.c` runs the plugin's own input and screen code, fed a scripted accelerometer for tilt and shaking (its build line is at its top).
 
 ## Screens, the manual and these pages
 
-`test/preview.c` writes a frame of the plugin's own screen code as lines and text; `test/opfont_render.py` draws it with the OP-1's own font, read at render time from your firmware's `opfont.svg` (it is never copied into this repository). `manual/make_page.py --font <opfont.svg> --pdf` renders the manual's screens and prints its PDF with Chrome. The README's banner and GIFs in `media/` come from the same renders (`test/readme_gifs.py`, `test/readme_banner.py`).
+`test/preview.c` writes a frame of the plugin's own screen code as lines and text; `test/opfont_render.py` draws it with the OP-1's own font, read at render time from your firmware's `opfont.svg` (it is never copied into this repository). `manual/make_page.py --font <opfont.svg> --pdf` renders the manual's screens and prints its PDF with Chrome. The README's banner and GIFs in `media/` come from the same renders (`test/readme_gifs.py`, `test/readme_banner.py`; `readme_gifs.py <font> <media> shake.gif` builds just one). The preview's liquid, slosh, hyst, tipout and sideflick scenes run the plugin's own frames on a scripted shake.
 
 ## Known limits
 

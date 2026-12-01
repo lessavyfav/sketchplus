@@ -13,7 +13,12 @@
 <p align="center">
   Draw any number of lines with the knobs, or by tilting the OP-1. They play as you drew them.<br>
   A quantizer pulls them onto the beat and into a scale, as far as you like,<br>
-  and turning it back down brings the drawing back untouched.
+  and turning it back down brings the drawing back untouched. Shake it and the drawing warps like ink on liquid.
+</p>
+
+<p align="center">
+  A sequencer plugin by <a href="https://github.com/lessavyfav">lessavyfav</a>, after the OP-1's stock Sketch sequencer.<br>
+  For the original OP-1 with <a href="https://hundekraft.github.io/op1-workshop/">hundekraft</a> 3.3.1 or newer.
 </p>
 
 <p align="center">
@@ -41,19 +46,19 @@
       <p><b>Play modes.</b> Forward, backward or ping-pong, on Shift + orange. Here the fully quantized lines ping-pong.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="media/scales.gif" alt="The tilted drawing, fully quantized, as the scale changes through all ten">
-      <p><b>10 scales.</b> The tilted drawing, fully quantized, through chromatic, major, minor, dorian, mixolydian, harmonic minor, both pentatonics, blues and whole tone.</p>
+      <img src="media/scales.gif" alt="The tilted drawing, fully quantized, as the scale changes through ten of them">
+      <p><b>11 scales.</b> The tilted drawing, fully quantized, through chromatic, major, minor, dorian, mixolydian, harmonic minor, both pentatonics, blues and whole tone. And INT follows the OP-1's own key and scale.</p>
     </td>
   </tr>
 </table>
 
 ## Install
 
-1. Download [`sketchplus.knl`](https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus.knl).
+1. Download [`sketchplus.knl`](https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus.knl) (the latest build is also in this repo: [`sketchplus.knl`](sketchplus.knl)).
 2. In the [hundekraft workshop](https://hundekraft.github.io/op1-workshop/), add it under **Your plugins**, press **Review changes** and send it to the OP-1. Then press **T1** on the OP-1.
 3. Press Shift + **seq**, turn blue to **sketchplus**, then press **seq**.
 
-It needs an original OP-1 running hundekraft 3.3.1 or newer. The first time, a hand-drawn SKETCH+ is waiting on the Draw Page: shake the OP-1 to clear it.
+It needs an original OP-1 running hundekraft 3.3.1 or newer. The first time, a hand-drawn SKETCH+ is waiting on the Draw Page: shake the OP-1 hard to clear it.
 
 ## The knobs
 
@@ -73,13 +78,13 @@ It needs an original OP-1 running hundekraft 3.3.1 or newer. The first time, a h
 |---|---|---|---|---|
 | **Turn** | Division | Scale | Time | Pitch |
 | **Shift + turn** | Octaves | Root | Offset | Bars |
-| **Push** | Draw Page | | | |
+| **Push** | Draw Page | | Time 0 / 100 % | Pitch 0 / 100 % |
 
-Shift works held, or tap it to keep the Shift row on until you tap it again.
+Shift works held, or tap it to keep the Shift row on until you tap it again. It doesn't change a push.
 
 ## Tilt
 
-Push white for **TILT**, then tilt the OP-1: the cursor rolls downhill and draws as it goes. Level is however you hold the OP-1 when tilt comes on, and small tilts do nothing, so it stays put while you hold it still. With erase on it erases as it rolls; with Shift it only moves. A shake doesn't clear while tilt is on.
+Push white for **TILT**, then tilt the OP-1: the cursor rolls downhill and draws as it goes. Level is however you hold the OP-1 when tilt comes on, and small tilts do nothing, so it stays put while you hold it still. With erase on it erases as it rolls; with Shift it only moves, so hold or tap Shift, push white and tilt the cursor somewhere new without drawing. Shaking does nothing while tilt is on.
 
 - **EDGE** (green): what it does at the edge of the drawing. **STOP** holds it there, **ROLL** (right) brings it round to the other side, **BOING** (left) bounces it back.
 - **SLICK** (white): how fast it slides, 1 to 9. It starts at 4: the slicker, the quicker.
@@ -89,12 +94,24 @@ Push white for **TILT**, then tilt the OP-1: the cursor rolls downhill and draws
   <sub>EDGE: ROLL, then BOING.</sub>
 </p>
 
+## Shake
+
+<p align="center">
+  <img src="media/shake.gif" alt="The SKETCH+ drawing shaken: it warps, pours toward the lower right with the OP-1 tilted, ERASE half fills red and drains, then fills and the drawing clears" width="480"><br>
+  <sub>A shake, a tilted shake, a short hard shake, then a second of hard shaking.</sub>
+</p>
+
+The drawing floats on a dish of thick liquid. A clear shake, back and forth a few times, starts it sloshing: it stretches and swirls with the shake and stays as the liquid leaves it. Keep going more gently to shape it subtly, or harder for more; pulled too far, a line tears. Let up and a second later the shake is over, and nothing moves the drawing until the next clear shake. Tilting it, knocks and picking it up never start one.
+
+- **Pour:** shake it tilted and the drawing pours toward the side or corner you tip down.
+- **Erase:** shake it hard. ERASE fills red letter by letter and the drawing fades; about a second of it clears the drawing and resets the Quantize Page. Let up before it's full and it drains away. Or flick the top edge up or down to upright mid-shake: it pours out at once.
+
 ## Playing it
 
 - **Hold:** push or turn orange on the Draw Page and the drawing loops. STOP lets go. While it holds, **PLAY** starts the drawing again from its top with the tape, and so does pressing PLAY again while the tape plays.
 - **Keys:** away from the Sketch+ page, hold a key to play the drawing, transposed in the Sketch+ scale, as in the stock Sketch.
+- **Quantize Page pushes:** push white to snap TIME between 0 and 100 %, orange for PITCH.
 - **Voices:** up to six notes at once, from as many lines as you like.
-- **Start over:** shake the OP-1 to clear the lines and reset the Quantize Page.
 
 ## Good to know
 
@@ -110,4 +127,4 @@ Push white for **TILT**, then tilt the OP-1: the cursor rolls downhill and draws
 
 ## License
 
-GPL-3.0-or-later with the OP-1 firmware permission, as hundekraft's kennel (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Built on hundekraft's kennel SDK, with its structure modelled on its QUANT sequencer. Not affiliated with Teenage Engineering.
+GPL-3.0-or-later with the OP-1 firmware permission, as hundekraft's kennel (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). By lessavyfav. Built on hundekraft's kennel SDK, with its structure modelled on its QUANT sequencer, after the OP-1's stock Sketch sequencer by Teenage Engineering. Not affiliated with Teenage Engineering or hundekraft.

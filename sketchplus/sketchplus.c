@@ -68,6 +68,15 @@ extern int16_t host_xyz[3];
 #define XYZ ((volatile int16_t *)0x01DFF338)   /* R246's accelerometer copy X, Y, Z (1 g = 16384, ~69 Hz; see keyvel) */
 #endif
 #define KEY_ENC0 0x3B                                    /* encoder pushes: blue green white red */
+/* INT (0.34): the OP-1's own key and scale, from hundekraft's Scale or Chord (op1_feature.h; exported from 3.3.1) */
+#ifdef OP1_HOST
+extern int32_t host_harmony[4]; extern int host_harmony_on;
+static int harmony_get(int32_t out[4]) { for (int i = 0; i < 4; i++) out[i] = host_harmony[i]; return host_harmony_on; }
+#else
+int op1_harmony_context(int32_t out[4]);
+#define harmony_get op1_harmony_context
+#endif
+static void harmony(void) { int32_t h[4] = { 0, 0, 0, 0 }; const int on = harmony_get(h); sk_set_harmony(on, (int)h[0], (int)h[1]); }
 #ifdef OP1_HOST
 extern int host_tape;                                    /* the tests' tape: 0 stopped, 1 playing, 2 recording */
 #define TAPE() (host_tape)
@@ -182,6 +191,7 @@ static void drain(void)                                  /* holding the lock: th
 static void unlock(void) { drain(); edit_lock = 0; }
 static void turn(int m, int knob, int delta, int shift)
 {
+    harmony();                                           /* INT: ROOT may be the OP-1's */
     if ((unsigned)m > 1 || (unsigned)knob > 3) return;
     initialize();
     shift = shift || latch;                              /* turns see the latch (pushes don't) */
@@ -232,11 +242,11 @@ static void press(int m, int knob, int shift)
 static void tap(int knob, int shift)
 {
     sk_state *s = &bank[MODE()];
-    if (shift) return;                                   /* Shift + push: free for later */
-    if (knob == 3) { if (s->page != SK_PAGE_DRAW) return;
-                     uint32_t im = irq_off(); sk_play(s, !s->playing); irq_on(im); s->changed = 1; return; }
+    (void)shift;                                         /* a push does the same with Shift held (0.35, Tim: hold Shift,
+                                                          * push white for tilt, tilt to place the cursor, nothing drawn) */
     if (knob == 0) { s->page = s->page == SK_PAGE_DRAW ? SK_PAGE_QUANT : SK_PAGE_DRAW; return; }
-    if (s->page != SK_PAGE_DRAW) return;
+    if (s->page != SK_PAGE_DRAW) { sk_quant_snap(s, knob); return; }   /* white TIME, orange PITCH: 0 or 100 (0.39, Tim) */
+    if (knob == 3) { uint32_t im = irq_off(); sk_play(s, !s->playing); irq_on(im); s->changed = 1; return; }
     if (knob == 1) sk_toggle_erase(s);
     else sk_toggle_tilt(s);
 }
@@ -265,7 +275,7 @@ static int down(void *self, int key)
 {
     (void)self;
     if ((unsigned)key > 23) return 0;
-    int m = MODE(); initialize();
+    int m = MODE(); initialize(); harmony();
     sk_state *s = &bank[m];
     const int here = on_page(), held = SHIFT() != 0;
     if (held || (latch && here)) {                       /* ROOT showing (QUANTIZE + Shift, held or latched): a key sets root and octave */
@@ -293,6 +303,7 @@ static void reset(void *self) { (void)self; sk_release(&bank[MODE()]); }
 static void tick(void *self, int counter)
 {
     (void)self;
+    harmony();                                           /* INT follows the OP-1's key as it changes */
     const int m = MODE();
     sk_state *s = &bank[m];
     sk_tick(s, m);
@@ -405,11 +416,11 @@ static void seg(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t
 /* text in the OP-1's own font (firmware text objects, op1_synth.h): each slot keeps its place, size and colour
  * from its first use; its string is set only when it changes. The font draws lowercase codes as capitals (its
  * capitals are icons), so strings are folded to lowercase. Host builds (the preview) draw the stroke font instead. */
-#define NSLOTS 34
+#define NSLOTS 41
 enum { S_TITLE, S_QUANTIZE, S_QUANTIZE_D, S_LT, S_PUSH, S_ERASE, S_ERASE_LIT = S_ERASE + 5, S_ERASE_D = S_ERASE_LIT + 5,
        S_NAME0 = S_ERASE_D + 5, S_VALUE0 = S_NAME0 + 4, S_QUANT_ON = S_VALUE0 + 4, S_QUANT_OFF, S_HOLD_ON, S_HOLD_OFF,
-       S_TILT, S_TILT_D };
-/* ERASE: a slot a letter for each of its colours (at rest, lit, dim) */
+       S_TILT, S_TILT_D, S_ROOT_DN, S_ROOT_DV, S_ERASE_SHK };
+/* ERASE: a slot a letter for each of its colours (at rest, lit, dim, and red as a hard shake fills it: 0.35) */
 #ifndef OP1_HOST
 static uint32_t tobj[NSLOTS][OP1_TEXT_SIZE / 4];
 static uint8_t tmade[NSLOTS];
@@ -542,37 +553,149 @@ static void box(void *r, int32_t cx, int32_t cy, int32_t hx, int32_t hy, const u
     seg(r, cx - hx, cy - hy, cx + hx, cy - hy, OP1_Q10(1), c); seg(r, cx + hx, cy - hy, cx + hx, cy + hy, OP1_Q10(1), c);
     seg(r, cx + hx, cy + hy, cx - hx, cy + hy, OP1_Q10(1), c); seg(r, cx - hx, cy + hy, cx - hx, cy - hy, OP1_Q10(1), c);
 }
-/* shake to clear, as stock Sketch: on our screen, a few hard jolts close together clear this mode's drawing.
- * A jolt = the X + Y + Z change between two frames above SHAKE_JOLT; SHAKE_HITS of them within SHAKE_FRAMES frames.
- * The numbers are first guesses, to tune on the device. */
-#define SHAKE_JOLT 12000                                 /* ~0.75 g */
-#define SHAKE_HITS 5
-#define SHAKE_FRAMES 30
-static int16_t last_xyz[3]; static uint8_t have_xyz; static int hits, since;
+/* the chip's axes as the screen's (0.30 / 0.31, Tim: downhill): the right side down reads +X, the far edge down +Y */
+#define TILT_X(g) ((int)(g)[0])
+#define TILT_Y(g) ((int)(g)[1])
+/* Shaking (0.35, Tim). A hard shake clears this mode's drawing, as stock Sketch, but on purpose (Tim: it should be
+ * clear when a shake is an erase shake, so it's expected and never an accident): every frame with a jolt (the X + Y + Z
+ * change between two frames) above SHAKE_JOLT fills the erase meter by one, ERASE in the header filling letter by letter
+ * in red and the drawing fading as it goes; ERASE_FULL of them (about a second of hard shaking) clears it, and the five
+ * letters stay lit while it's still shaken and a moment after. Let up and it drains, ERASE_HOLD frames on, nothing lost. A gentler shake sloshes the
+ * liquid (Tim: drawing on a dish of thick liquid and shaking it): the model's sk_fluid, pushed by the OP-1's movement,
+ * only while it's clearly shaken (0.37: SH_SWINGS swings back of SH_ENGAGE, close together, start it; a tilt is never
+ * a shake; it stays one while it's shaken back and forth past SH_STAY, so gentler shaking then shapes it gently), and tipped up or down toward upright while shaking (TIP_OUT), the drawing pours out: erased at once;
+ * the reading less its slow average (FL_SLOW frames), so holding the OP-1 tilted pushes nothing, less FL_DEAD of it; and
+ * thick (the model's FL_PUSH: gentle and firm shakes differ); tilted, gravity pours it downhill while it's shaken
+ * (Tim: shake it tilted toward a corner to pour and stretch it that way), the reading's slower average (FL_GRAV frames)
+ * along the screen, the harder it's shaken the freer (POUR_FULL). A second without a swing (SH_HOLD) and the shake is
+ * over: it coasts a moment, settles and stays. Tilt mode: none of it. First guesses, to tune on the device. */
+#define SHAKE_JOLT 8000                                  /* ~0.5 g between frames (a 1 g shake: 10 on Tim's scale): just past
+                                                          * a firm shake (0.36, Tim: past the useful range, shaking erases) */
+#define ERASE_FULL 24                                    /* hard frames to clear, about a second's shaking: 5 letters */
+#define ERASE_HOLD 8                                     /* frames before the meter drains, a frame a frame */
+#define ERASE_FLASH 24                                   /* frames ERASE stays red after a clear */
+/* Tim's scale (0.37): 1 to 10, 10 erasing (SHAKE_JOLT), 3 not shaking; about 0.11 g a step. A clear shake at 5 starts
+ * it, and it stays a shake, shaping it, down to 3, so between 3 and 5 is how to shape it gently; under 3 for a second
+ * and it's over. */
+#define SH_ENGAGE 16000                                  /* a swing back of ~1 g, peak to peak (5: ~0.5 g each way): one that
+                                                          * starts a shake */
+#define SH_STAY 10000                                    /* ~0.6 g peak to peak (3: ~0.3 g each way): one that keeps it going.
+                                                          * Peak to peak on the raw reading, each axis, so gravity and a slow
+                                                          * average don't skew it (a shake's first swing would) */
+#define SH_GAP 18                                        /* frames: the swing back within this (a shake of 1.7 Hz or more) */
+#define SH_SWINGS 4                                      /* swings, each the other way, before it's a shake: a tilt only
+                                                          * ever goes one way, so it never is (0.37, Tim: small tilts
+                                                          * deformed it; only clear shakes should) */
+#define SH_HOLD 60                                       /* frames (a second) without a swing past SH_STAY and the shake is
+                                                          * over (0.37, Tim: 0.36 stayed shaking and kept mushing it); then
+                                                          * nothing moves it, it stays as it is, till the next clear shake */
+#define TIP_OUT 13100                                    /* tipped up or down toward upright while shaking or just after (the
+                                                          * chip's Y past ~0.8 g, ~53 degrees) the drawing pours out, erased at
+                                                          * once (0.37, Tim) ... */
+#define TIP_FLAT 9000                                    /* ... with gravity through the screen under ~0.55 g, so it really is
+                                                          * near upright: a hard up-down shake held flat never is. A 2-frame
+                                                          * average, so a quick flick to 90 degrees and back counts (0.38) */
+#define TIP_AFTER 45                                     /* frames after a shake that tipping it still pours it out */
+#define FL_SLOW 16                                       /* frames: the slow average (gravity, a held tilt) */
+#define FL_GRAV 32                                       /* frames: the slower one, for the pour (steady through a shake) */
+#define FL_DEAD 2000                                     /* ~0.12 g: below it the thick liquid doesn't flow, so a flick moves
+                                                          * it and the gentler stop after doesn't move it back (0.36; 0.37: up
+                                                          * from 0.09 g, Tim: too easily moved) */
+#define FL_CAP 14700                                     /* ~0.9 g: a firm shake; harder warps it no more (it erases) */
+#define FL_REF 11000                                     /* past the yield, the push goes as the 1.5 power, the same as before
+                                                          * at a firm ~0.8 g, so gentler shaking in a shake (3 to 5) shapes it
+                                                          * more subtly (0.37, Tim) */
+#define POUR_FULL 6000                                   /* shaking loosens it: the pour is full from this much shake (an
+                                                          * average of the push), less below, as gently shaken thick liquid */
+static int16_t last_xyz[3]; static uint8_t have_xyz; static int emeter, equiet, eflash;
+static int swings, swing_gap = 999, since_shake = 999;   /* the swings so far, frames since the last one, since a shake */
+static int shaking, sh_quiet = 999;                      /* in a shake, and frames since a swing past SH_STAY */
+static int32_t slow_xy[2], grav_xy[2], tip_y, tip_z;     /* tip: the chip's Y and Z, 2-frame averages x 16 */
+typedef struct { int8_t dir; int32_t ext; } swing_det;   /* which way an axis is going, and how far it has got */
+static swing_det det_go[2], det_stay[2];                 /* X, Y: for SH_ENGAGE and for SH_STAY */
+static int swung(swing_det *d, int v, int p2p)           /* 1 when v comes back from its last extreme by p2p */
+{
+    if (d->dir > 0) { if (v > d->ext) d->ext = v; else if (v < d->ext - p2p) { d->dir = -1; d->ext = v; return 1; } }
+    else if (d->dir < 0) { if (v < d->ext) d->ext = v; else if (v > d->ext + p2p) { d->dir = 1; d->ext = v; return 1; } }
+    else { d->dir = 1; d->ext = v; }
+    return 0;
+}
+static sk_fluid fluid; static int fluid_m = -1;          /* the liquid, and the mode it's carrying */
+static uint32_t sh_at;
+#define SHAKE_GAP_CYCLES 100000000u                      /* 250 ms without a frame: the screen was away, start afresh */
+static int root(int v) { int r = 0; for (int b = 1 << 14; b; b >>= 1) if ((r + b) * (r + b) <= v) r += b; return r; }
+static int dead(int a)
+{
+    a = a > FL_CAP ? FL_CAP : a < -FL_CAP ? -FL_CAP : a;
+    a = a > FL_DEAD ? a - FL_DEAD : a < -FL_DEAD ? a + FL_DEAD : 0;
+    const int m = a < 0 ? -a : a, q = m * root(m * 1024 / FL_REF) / 32;   /* m x sqrt(m / FL_REF) */
+    return a < 0 ? -q : q;
+}
+static int32_t shook;                                    /* how hard it's being shaken, eased (for the pour) */
 static void shake(int m)
 {
     int16_t c[3] = { XYZ[0], XYZ[1], XYZ[2] };
-    if (!have_xyz) { for (int i = 0; i < 3; i++) last_xyz[i] = c[i]; have_xyz = 1; return; }
+    const uint32_t now = cycles_now();
+    if (have_xyz && now - sh_at > SHAKE_GAP_CYCLES) { have_xyz = 0; swings = shaking = emeter = 0; since_shake = 999; sk_fluid_reset(&fluid); }
+    sh_at = now;
+    if (eflash) eflash--;
+    if (!have_xyz) {
+        for (int i = 0; i < 3; i++) last_xyz[i] = c[i];
+        slow_xy[0] = TILT_X(c) * FL_SLOW; slow_xy[1] = TILT_Y(c) * FL_SLOW;
+        grav_xy[0] = TILT_X(c) * FL_GRAV; grav_xy[1] = TILT_Y(c) * FL_GRAV; tip_y = TILT_Y(c) * 16; tip_z = c[2] * 16; have_xyz = 1; return;
+    }
     int j = 0;
-    for (int i = 0; i < 3; i++) { int dd = c[i] - last_xyz[i]; j += dd < 0 ? -dd : dd; last_xyz[i] = c[i]; }
-    if (hits && ++since > SHAKE_FRAMES) hits = 0;
-    if (j > SHAKE_JOLT) { if (!hits) since = 0; hits++; }
-    if (bank[m].tilt) hits = 0;                          /* tilt mode: a shake doesn't clear (0.30, Tim) */
-    if (hits >= SHAKE_HITS && lock_try()) {              /* the lock taken: next frame */
-        hits = 0;
-        sk_state *s = &bank[m];
-        drain(); sk_shake(s); rebuild_swap(s); unlock();
+    for (int i = 0; i < 3; i++) { const int dd = c[i] - last_xyz[i]; j += dd < 0 ? -dd : dd; last_xyz[i] = c[i]; }
+    slow_xy[0] += TILT_X(c) - slow_xy[0] / FL_SLOW; slow_xy[1] += TILT_Y(c) - slow_xy[1] / FL_SLOW;
+    grav_xy[0] += TILT_X(c) - grav_xy[0] / FL_GRAV; grav_xy[1] += TILT_Y(c) - grav_xy[1] / FL_GRAV;
+    tip_y += (TILT_Y(c) * 16 - tip_y) / 2; tip_z += (c[2] * 16 - tip_z) / 2;
+    const int hx = TILT_X(c) - slow_xy[0] / FL_SLOW, hy = TILT_Y(c) - slow_xy[1] / FL_SLOW;   /* movement, not a held tilt */
+    const int ax = dead(hx), ay = dead(hy);
+    shook += ((ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay) - shook) / 8;
+    {   /* is it a clear shake? swings back of SH_ENGAGE, close together; then it stays one while there are swings back of
+         * SH_STAY. A tilt goes one way: no swing back */
+        const int gx = TILT_X(c), gy = TILT_Y(c);
+        if (swing_gap < 999) swing_gap++;
+        if (swung(&det_go[0], gx, SH_ENGAGE) | swung(&det_go[1], gy, SH_ENGAGE)) { swings = swing_gap <= SH_GAP ? swings + 1 : 1; swing_gap = 0; }
+        if (swings && swing_gap > SH_GAP) swings = 0;
+        if (swung(&det_stay[0], gx, SH_STAY) | swung(&det_stay[1], gy, SH_STAY)) sh_quiet = 0; else if (sh_quiet < 999) sh_quiet++;
+        if (swings >= SH_SWINGS) shaking = 1;
+        if (shaking && sh_quiet > SH_HOLD) shaking = swings = 0;   /* under 3 for a second: over (Tim) */
+    }
+    const int push = shaking;                            /* only a clear shake moves the liquid, or pours it (0.37, Tim) */
+    if (push) since_shake = 0; else if (since_shake < 999) since_shake++;
+    if (bank[m].tilt) { swings = shaking = emeter = 0; since_shake = 999; sk_fluid_reset(&fluid); return; }   /* tilt mode: no shaking (0.30, 0.35) */
+    if (fluid_m != m) { sk_fluid_reset(&fluid); fluid_m = m; emeter = 0; }
+    if (j > SHAKE_JOLT) {                                /* the erase meter; just cleared, ERASE stays red while it's shaken */
+        equiet = 0;
+        if (eflash) eflash = ERASE_FLASH; else if (emeter < ERASE_FULL) emeter++;
+    } else if (emeter && ++equiet > ERASE_HOLD) emeter--;
+    sk_state *s = &bank[m];
+    const int tipped = since_shake <= TIP_AFTER && (tip_y > TIP_OUT * 16 || tip_y < -TIP_OUT * 16)
+                       && tip_z < TIP_FLAT * 16 && tip_z > -TIP_FLAT * 16;                     /* poured out (Tim) */
+    if (emeter >= ERASE_FULL || tipped) {
+        if (lock_try()) {                                /* else next frame */
+            emeter = swings = shaking = 0; since_shake = 999; eflash = ERASE_FLASH; sk_fluid_reset(&fluid);
+            drain(); sk_shake(s); rebuild_swap(s); unlock();
+        }
+    } else if ((push && (ax || ay)) || fluid.on) {
+        const int loose = shook < POUR_FULL ? shook : POUR_FULL;                 /* shaking loosens it */
+        const int gx = push ? grav_xy[0] / FL_GRAV * loose / POUR_FULL : 0, gy = push ? grav_xy[1] / FL_GRAV * loose / POUR_FULL : 0;
+        if (lock_try()) { drain(); if (sk_fluid_step(&fluid, s, push ? ax : 0, push ? ay : 0, gx, gy)) rebuild_swap(s); unlock(); }
     }
 }
+#ifdef OP1_HOST
+int host_shaking(void) { return shaking; }               /* for the tests: in a shake now */
+
+#endif
 /* ---- tilt (0.30, Tim): with tilt on, on the draw page, tilting the OP-1 moves the cursor like a marble rolling
  * downhill; it draws or erases as the knobs do, and with Shift it only moves. Level is however the OP-1 was held when
  * tilt came on, or when the draw page or the screen came back (after TILT_GAP_CYCLES without a frame). ---- */
 #define TILT_GAP_CYCLES 100000000u                       /* 250 ms */
 #define CYC_DT 40000u                                    /* cycles in 1/10000 s at 400 MHz */
 /* Which way: downhill (Tim, on the OP-1, 0.30 test build: the first guess ran uphill both ways). Tilting the right side
- * down reads +X on the chip and the far edge down +Y, so the cursor follows X and Y */
-#define TILT_X(g) ((int)(g)[0])
-#define TILT_Y(g) ((int)(g)[1])
+ * down reads +X on the chip and the far edge down +Y, so the cursor follows X and Y (TILT_X / TILT_Y, with shake above) */
+
 static int32_t tz_x, tz_y, t_px, t_py; static sk_ball ball; static uint32_t t_at; static uint8_t t_level = 1, t_m, t_cx, t_cy;
 static void ball_at(const sk_draw *d)                    /* the ball where the cursor is, still */
 {
@@ -611,7 +734,7 @@ static void screen_init(void *scr) { (void)scr; }
 static void screen_update(void *scr, int dt)
 {
     op1_screen_draw_cached(scr, dt, 0);
-    void *r = op1_raster(); int m = MODE(); initialize();
+    void *r = op1_raster(); int m = MODE(); initialize(); harmony();
     {   /* the Shift latch: this is our screen; back after a gap or an event elsewhere, the latch is off */
         uint32_t now = cycles_now();
         if (away || (seen && now - seen_at >= SEEN_CYCLES)) latch = 0;
@@ -650,8 +773,10 @@ static void screen_update(void *scr, int dt)
         if (egg_m != m || d->npt != egg_to || el >= EGG_CYCLES) egg_on = 0;
         else egg = (int)(el / (EGG_CYCLES / 256));
     }
-    lines(r, d, quant ? W_THIN : W_LINE, quant ? ghost : white, egg);
-    if (quant) for (int k = 0; k < t->n; k++) track(r, d, t, k, (s->muted >> k) & 1 ? muted_c : white);
+    uint8_t fade[4] = { 0xFF, 0xFF, 0xFF, 0xFF };        /* a hard shake fades the drawing as the meter fills (0.35) */
+    for (int i = 0; i < 3; i++) fade[i] = (uint8_t)(0xFF - 0xB0 * emeter / ERASE_FULL);
+    lines(r, d, quant ? W_THIN : W_LINE, quant ? ghost : fade, egg);
+    if (quant) for (int k = 0; k < t->n; k++) track(r, d, t, k, (s->muted >> k) & 1 ? muted_c : fade);
     /* cursor, or the eraser on the draw page (Shift held: the cursor, as it moves without erasing) */
     int32_t cx = XC(d->cx), cy = YH(d->cy);
     if (s->erase && !sh && !q) {
@@ -680,7 +805,8 @@ static void screen_update(void *scr, int dt)
         static const int32_t erx[5] = { 0, 7980, 15959, 25506, 34009 };        /* Q10 units from E */
         const int on = s->erase && !q, at = sweep(on);
         for (int i = 0; i < 5; i++) {
-            const int lit = i == at;
+            const int lit = i == at, red = eflash || emeter > i * ERASE_FULL / 5;   /* a hard shake fills it (0.35) */
+            if (red) { ntext(r, S_ERASE_SHK + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i], orange); continue; }
             ntext(r, (!on ? S_ERASE_D : lit ? S_ERASE_LIT : S_ERASE) + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i],
                   !on ? d_green : lit ? er_g_lit : er_g);
         }
@@ -708,7 +834,11 @@ static void screen_update(void *scr, int dt)
         pct(val, d->amt_p); label(r, 3, "PITCH", val, orange);
     } else {
         sq_num(val, d->oct, 1); label(r, 0, "OCTAVES", val, blue);
-        sk_root_name(d, val); label(r, 1, "ROOT", val, green);
+        sk_root_name(d, val);
+        if (sk_follows(d)) {                             /* INT following: the OP-1's root, dimmed: it can't change here */
+            ntext(r, S_ROOT_DN, OP1_Q10(COL_X[1]), ROW_Y0, 11, 0, "ROOT", d_green);
+            ntext(r, S_ROOT_DV, OP1_Q10(COL_X[1]), ROW_Y1, 11, 0, val, d_green);
+        } else label(r, 1, "ROOT", val, green);
         { int o = d->off * steps * 10 / SK_COLS; char *p = sq_num(val, (uint32_t)(o / 10), 1); p = sq_cat(p, ".");
           sq_num(p, (uint32_t)(o % 10), 1); }
         label(r, 2, "OFFSET", val, lgrey);

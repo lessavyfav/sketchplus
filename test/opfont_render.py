@@ -85,8 +85,11 @@ def frame(font, scene, S):
 SCENES = {                                                     # name: the preview's arguments (page shift time% pitch% erase)
     'draw': ['draw', '0', '0', '0', '0'], 'erase': ['draw', '0', '0', '0', '1'], 'shift': ['draw', '1', '0', '0', '0'],
     'quant': ['quant', '0', '60', '40', '0'], 'quant-full': ['quant', '0', '100', '100', '0'], 'quant-shift': ['quant', '1', '100', '100', '0'],
-    'quantized': ['draw', '0', '100', '100', '0'], 'shift-erase': ['draw', '1', '0', '0', '1'], 'default': ['default', '0', '0', '0', '0'], 'default-shift': ['default', '1', '0', '0', '0'], 'quant-shift-mid': ['quant', '1', '60', '40', '0'], 'shake': ['shake', '0', '0', '0', '0'], 'start': ['start', '0', '0', '0', '0'],
-    'tilt': ['tilt', '0', '0', '0', '0'], 'roll': ['roll', '0', '0', '0', '0', '0', '5000'], 'boing': ['boing', '0', '0', '0', '0', '0', '3200']}   # 0.33
+    'quantized': ['draw', '0', '100', '100', '0'], 'shift-erase': ['draw', '1', '0', '0', '1'], 'default': ['default', '0', '0', '0', '0'], 'default-shift': ['default', '1', '0', '0', '0'], 'quant-shift-mid': ['quant', '1', '60', '40', '0'], 'shake': ['shake', '0', '0', '0', '0'], 'start': ['shake', '0', '0', '0', '0'],
+    'tilt': ['tilt', '0', '0', '0', '0'], 'roll': ['roll', '0', '0', '0', '0', '0', '5000'], 'boing': ['boing', '0', '0', '0', '0', '0', '3200'],   # 0.33
+    'quant-int': ['quant-int', '0', '100', '100', '0'],                                         # 0.34: SCALE INT
+    'shaken': ['slosh', '0', '0', '0', '0', '0', '250', '80'], 'poured': ['sideflick', '0', '0', '0', '0', '0', '240'],
+    'erasing': ['liquid', '0', '0', '0', '0', '0', '448']}                                        # 0.35 - 0.38: shaking
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()

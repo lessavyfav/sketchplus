@@ -54,13 +54,13 @@ def quick():
     quant = glance('The Quantize Page', [
         ('Turn', ('Division', 'Scale', 'Time', 'Pitch')),
         (SHIFT + ' + turn', ('Octaves', 'Root', 'Offset', 'Bars')),
-        ('Push', ('Draw Page', '', '', ''))])
+        ('Push', ('Draw Page', '', 'Time 0 / 100 %', 'Pitch 0 / 100 %'))])
     cards = [
         ('Load it', f'{SHIFT} + {SEQ}, pick <b class="in">sketchplus</b>, then press {SEQ}. It opens on the Draw Page.'),
         ('Draw', f'Turn {G} to draw along the beat and {W} to draw up and down. {SHIFT} moves the cursor without drawing: hold it, or tap it to keep it on (see <em>The Draw Page</em>).'),
-        ('Erase', f'Push {G} for ERASE: the cursor clears what it passes over. Push again for DRAW. Shake the OP-1 to clear the lines and start over (see <em>Lines and erasing</em>).'),
+        ('Erase and shake', f'Push {G} for ERASE: the cursor clears what it passes over; push again for DRAW. Shake the OP-1 and the drawing warps like a drawing on liquid; shake it hard, until ERASE fills red, to clear it (see <em>Shaking</em>).'),
         ('Tilt', f'Push {W} for TILT: tilt the OP-1 and the cursor rolls downhill, drawing smooth lines. {G} sets what it does at the edge, {W} how slick it is (see <em>Tilt</em>).'),
-        ('Quantize', f'Push {B} for the Quantize Page. {W} pulls the lines onto the beat and {O} into the scale. Push {B} again to go back (see <em>The Quantize Page</em>).'),
+        ('Quantize', f'Push {B} for the Quantize Page. {W} pulls the lines onto the beat and {O} into the scale; push either for 0 or 100 %. Push {B} again to go back (see <em>The Quantize Page</em>).'),
         ('Play', f'Push {O} on the Draw Page to hold: the drawing loops. Away from the Draw and Quantize Pages, hold a key to play it, transposed (see <em>Playing it</em>).')]
     lis = ''.join('<li><b>%s</b><p>%s</p></li>' % c for c in cards)
     return f"""<section class="sk-quick">
@@ -74,9 +74,9 @@ def page():
     draw_page = sheet('The Draw Page', f"""
 <p class="lede">Sketch+ is the stock Sketch sequencer with a quantizer. Draw lines with the encoders and they play as you drew them. The Quantize Page pulls them onto the beat and into a scale, as far as you like (see <em>The Quantize Page</em>).</p>
 <p class="loadline"><em>Load</em>{SHIFT} <span>+</span> {SEQ} <span>pick</span> <b>sketchplus</b> <span>then press</span> {SEQ}</p>
-<p>It opens on the Draw Page. The first time, a hand-drawn SKETCH+ is waiting there; shake the OP-1 to clear it (see <em>Lines and erasing</em>). It needs hundekraft 3.3.1 or newer.</p>
+<p>It opens on the Draw Page. The first time, a hand-drawn SKETCH+ is waiting there; shake the OP-1 hard to clear it (see <em>Shaking</em>). It needs hundekraft 3.3.1 or newer.</p>
 <p>The top line names the pushes: QUANTIZE for {B}, ERASE for {G}, TILT for {W}. Each lights up while it&#x27;s on.</p>
-<p><b>{S}:</b> hold it, or tap it to keep the {S} row on until you tap it again. Leaving the page turns it off.</p>
+<p><b>{S}:</b> hold it, or tap it to keep the {S} row on until you tap it again. Leaving the page turns it off. {S} doesn&#x27;t change a push.</p>
 {fig('sketchplus-draw.png', 'The Draw Page: SKETCH+, QUANTIZE, ERASE and PUSH along the top, three lines, the playhead with dots on the sounding notes, the cursor, and QUANT, DRAW X, DRAW Y and HOLD in the box, HOLD lit.', 'Three lines, held. The dots on the playhead are the notes that sound.')}""",
         '<div class="enccards">'
         + card('b', 'Quant', 'Opens the Quantize Page. QUANT lights up while the drawing is quantized.', 'speed: /4, /2, x1, x2, x4, x8 or x16', 'Quantize Page')
@@ -92,14 +92,14 @@ def page():
 <ul class="tight"><li><b>A key:</b> to that note&#x27;s height, and the note plays. The screen covers three octaves.</li>
 <li><b>Hold {G} + a key:</b> along the beat. Keys 1 to 16 jump in sixteenths of the drawing, 17 to 24 in eighths.</li>
 <li><b>Hold {W} + a key:</b> to that note&#x27;s height, without the note.</li></ul>
-<p><b>Start over:</b> shake the OP-1. The lines go, the cursor returns to the far left, halfway up, and the Quantize Page goes back to its defaults (see <em>The Quantize Page</em>). Speed and play direction stay. While tilt is on, a shake doesn&#x27;t clear (see <em>Tilt</em>).</p>""",
+<p><b>Start over:</b> shake the OP-1 hard until ERASE fills, or flick it upright mid-shake (see <em>Shaking</em>). The lines go, the cursor returns to the far left, halfway up, and the Quantize Page goes back to its defaults (see <em>The Quantize Page</em>). Speed and play direction stay.</p>""",
         fig('sketchplus-erase.png', 'The Draw Page in ERASE: ERASE lit along the top, the labels read ERASE X and ERASE Y and the cursor is a bigger square.', 'ERASE: the bigger cursor clears what it passes.')
         + fig('sketchplus-shift.png', 'The Draw Page with Shift: SPEED X1, MOVE X, MOVE Y and PLAY FWD.', 'Shift: speed, cursor and play direction.')
-        + fig('sketchplus-start.png', 'The Draw Page after a shake: no lines, the cursor at the far left, halfway up.', 'After a shake: no lines, cursor far left.'), 'lines', 'figs3')
+        + fig('sketchplus-start.png', 'The Draw Page after clearing: no lines, the cursor at the far left, halfway up.', 'Cleared: no lines, cursor far left.'), 'lines', 'figs3')
     tilt = sheet('Tilt', f"""
 <p>Push {W} for TILT; it lights up along the top. Tilt the OP-1 and the cursor rolls downhill, like a marble, drawing as it goes: smooth lines, at any angle. Push {W} again to turn it off.</p>
 <p><b>Level</b> is however you hold the OP-1 when tilt comes on, or when you come back to the Draw Page. Small tilts do nothing, so it stays put while you hold it still. The more you tilt, the faster it goes.</p>
-<p>With ERASE on, it erases as it rolls. With {S}, it only moves. A shake doesn&#x27;t clear while tilt is on.</p>
+<p>With ERASE on, it erases as it rolls. With {S}, it only moves: hold or tap {S}, push {W}, and tilt the cursor somewhere new without drawing. Shaking does nothing while tilt is on.</p>
 <p>While tilt is on, {G} and {W} set how it moves instead of drawing. Both stay as you set them, the same for synth and drums.</p>
 <ul class="tight"><li><b>Edge</b> ({G}): what it does at the edge of the drawing. STOP, to start, holds it there. Turn right for ROLL: it comes round on the other side and keeps going. Turn left for BOING: it bounces back, each bounce smaller, until it rests against the edge.</li>
 <li><b>Slick</b> ({W}): how fast it slides, 1 to 9. It starts at 4: the slicker, the quicker.</li></ul>
@@ -110,20 +110,33 @@ def page():
         + '</div>'
         + fig('sketchplus-roll.png', 'EDGE ROLL: a line tilted down and to the right goes off the right edge and comes back in on the left, then off the bottom and back in at the top.', 'ROLL: off one edge, back in on the other.')
         + fig('sketchplus-boing.png', 'EDGE BOING: a line tilted down hits the bottom edge and bounces back up, each bounce smaller.', 'BOING: it bounces, smaller each time.'), 'tilt', 'figs3')
+    shaking = sheet('Shaking', f"""
+<p>The drawing floats on a dish of thick liquid. Shake the OP-1 and it sloshes, stretches and swirls with the shake, and stays as the liquid leaves it.</p>
+<p><b>Start:</b> a clear shake, back and forth a few times, starts it. Tilting it, a knock or picking it up never do.</p>
+<p><b>Shape:</b> once it&#x27;s going, shake more gently to shape it subtly, or harder for more. Pulled too far, a line tears and the pieces drift apart.</p>
+<p><b>Stop:</b> let up, and a second later the shake is over. The drawing stays as it is until the next clear shake.</p>
+<p><b>Pour:</b> shake it tilted and the drawing pours downhill, toward the side or corner you tip down. The harder you shake, the freer it pours.</p>
+<p><b>Erase:</b> shake it hard. ERASE along the top fills red letter by letter and the drawing fades; about a second of it clears the drawing. Let up before it&#x27;s full and it drains away, nothing lost. Or, while shaking, flick the top edge up or down to upright: it pours out at once.</p>
+<p>While tilt is on, shaking does nothing (see <em>Tilt</em>).</p>""",
+        fig('sketchplus-shaken.png', 'The Draw Page after a firm shake: the SKETCH+ drawing warped, its strokes bent and one torn.', 'After a firm shake: warped, a stroke torn.')
+        + fig('sketchplus-poured.png', 'The Draw Page after a shake with the left side down: the drawing has poured toward the left.', 'Shaken with the left side down: poured left.')
+        + fig('sketchplus-erasing.png', 'The Draw Page during a hard shake: E, R and A of ERASE red, the drawing faded grey.', 'A hard shake: ERASE fills red, the drawing fades.'), 'shaking', 'figs3')
     quant_page = sheet('The Quantize Page', f"""
 <p>Push or turn {B} on the Draw Page for the Quantize Page; QUANTIZE lights up along the top. Push {B} again for the Draw Page.</p>
 <p><b>Time</b> pulls the lines onto the beat, <b>pitch</b> into the scale. The grid fades in as you turn them up, so you can see where the lines are going (see <em>Quantizing</em>). On the Draw Page, QUANT lights up while either is above 0 %.</p>
-<p>It starts at 1/16, 1 bar, major, 3 octaves and root C, with time, pitch and offset at 0. A shake brings these back.</p>
+<p><b>Push</b> {W} to jump time to 100 %, and again for 0 %; {O} does the same for pitch. From anywhere in between, the first push goes to 100 %.</p>
+<p>It starts at 1/16, 1 bar, major, 3 octaves and root C, with time, pitch and offset at 0. Clearing the drawing brings these back.</p>
 {fig('sketchplus-quant.png', 'The Quantize Page at TIME 60 % and PITCH 40 %: a faint grid, the lines partly pulled onto it, and DIVISION 1/16, SCALE MAJOR, TIME 60 %, PITCH 40 % along the bottom.', 'Time 60 %, pitch 40 %: the grid fades in and the lines move part of the way.')}""",
         '<div class="enccards">'
         + card('b', 'Division', 'The grid&#x27;s step: 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32.', 'octaves: 1 to 4', 'Draw Page')
-        + card('g', 'Scale', 'Chromatic, major, minor, dorian, mixolydian, harmonic minor, major pentatonic, minor pentatonic, blues or whole tone.', 'root key and octave')
-        + card('w', 'Time', '0 to 100 %.', 'offset')
-        + card('o', 'Pitch', '0 to 100 %.', 'bars: 1, 2 or 4')
+        + card('g', 'Scale', 'INT (the OP-1&#x27;s own), chromatic, major, minor, dorian, mixolydian, harmonic minor, major pentatonic, minor pentatonic, blues or whole tone.', 'root key and octave')
+        + card('w', 'Time', '0 to 100 %.', 'offset', '0 or 100 %')
+        + card('o', 'Pitch', '0 to 100 %.', 'bars: 1, 2 or 4', '0 or 100 %')
         + '</div>', 'quantize', 'figsl')
     quantizing = sheet('Quantizing', f"""
 <p><b>Time</b> moves each part of a line toward its step. <b>Pitch</b> moves it toward the nearest note of the scale. In between, the drawing morphs from free to quantized, so you can stop anywhere.</p>
 <p>Below 100 % pitch, notes glide into each other, and the glide shortens as pitch goes up. At 100 % on both, the notes are clean and separate. Neither changes what you drew, so you can turn them back down at any time.</p>
+<p><b>INT</b>, the first scale, follows the OP-1&#x27;s own key and scale: hundekraft&#x27;s Scale, or Chord when Scale is off. Change it on the OP-1 and the drawing follows. While it follows, ROOT shows the OP-1&#x27;s root, dimmed. With neither on, INT plays every note.</p>
 <p><b>Octaves</b> sets the range the quantized drawing covers. Fewer octaves squeeze it into a smaller range.</p>
 <p><b>Root</b> also moves the drawing by octaves: past B comes C+1, below C comes B-1, from C-4 to B+4. With {S} on, press a key to set the root and its octave; the octave arrows count too.</p>
 <p><b>Offset</b> slides the whole drawing left or right. It wraps around: a line pushed off the right comes back on the left.</p>
@@ -133,7 +146,7 @@ def page():
     playing = sheet('Playing it', f"""
 <p><b>Hold:</b> on the Draw Page, push {O} or turn it right. The drawing loops until you push it again, turn it left, or press STOP. While it holds, PLAY starts the drawing again from its top with the tape, and so does pressing PLAY again while the tape plays, so the two stay in step.</p>
 <p><b>Keys:</b> away from the Draw and Quantize Pages, the keys play the drawing, as in Sketch. Hold a key and it plays from the top until you let go. With hold on, the keys still transpose, and letting go doesn&#x27;t stop it.</p>
-<p><b>Transpose:</b> the root key plays the drawing as drawn. Each scale key above or below moves it a note of the scale, so it stays in key. A key off the scale plays like the scale key below it.</p>
+<p><b>Transpose:</b> the root key plays the drawing as drawn. Each scale key above or below moves it a note of the scale, so it stays in key (with INT, the OP-1&#x27;s). A key off the scale plays like the scale key below it.</p>
 <p><b>Voices:</b> up to six notes play at once. A seventh stops the oldest, but never the highest or lowest line. A line that loses its note stays silent until its next gap.</p>""",
         '<h5 class="tabhead">Root C, major</h5>' + table(['Key', 'Plays the drawing'], [
             ['C', 'as drawn'],
@@ -144,13 +157,13 @@ def page():
             ['C#', 'as C, the scale key below']], 'keys'), 'playing')
     good = """<section class="sheet flow"><h4 id="good">Good to know</h4><ul class="tight good">
 <li>Synth and drums each have their own drawing and settings. They stay when you switch to another sequencer and back, and after a restart.</li>
-<li>A drawing holds up to 512 points across all its lines.</li>
+<li>A drawing holds up to 512 points across all its lines. Shaking adds points along long strokes so they can bend, but never takes a drawing past 384.</li>
 <li>Sketch+ plays whole semitones. A sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.</li></ul></section>"""
     body = f"""
 <h3 id="sketchplus" class="engine">Sketch+</h3>
 <p class="tagline">Draw freely, then pull it onto the beat and into the key.</p>
 {quick()}
-{draw_page}{lines}{tilt}{quant_page}{quantizing}{playing}{good}
+{draw_page}{lines}{tilt}{shaking}{quant_page}{quantizing}{playing}{good}
 """
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -168,7 +181,8 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); ap.add_argument('--font'); ap.add_argument('--pdf', action='store_true'); a = ap.parse_args()
     if a.font:
         subprocess.run(['python3', 'opfont_render.py', '--font', a.font, '--out', os.path.join(HERE, 'img'),
-                        'draw', 'erase', 'shift', 'start', 'quant', 'quant-shift', 'quant-full', 'tilt', 'roll', 'boing'],
+                        'draw', 'erase', 'shift', 'start', 'quant', 'quant-shift', 'quant-full', 'tilt', 'roll', 'boing',
+                        'shaken', 'poured', 'erasing'],
                        cwd=os.path.join(ROOT, 'test'), check=True)
     open(os.path.join(HERE, 'index.html'), 'w').write(page()); print('wrote index.html')
     if a.pdf:

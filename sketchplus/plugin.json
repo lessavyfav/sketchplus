@@ -2,5 +2,5 @@
  "name":"sketchplus","kind":"feature","symbol":"FEATURE_sketchplus","loadable":true,
  "sources":["sketchplus.c","sk_model.c"],"claims":[],"sequencer":true,
  "screen":{"svg":"sketchplus.svg","symbol":"SCREEN_sketchplus"},
- "author":"the Sketch+ authors","version":"0.33"
+ "author":"the Sketch+ authors","version":"0.39"
 }

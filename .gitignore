@@ -1,4 +1,4 @@
-# built files: they go on the Releases page, not in the repo
+# built files: they go on the Releases page, not in the repo; only the latest sketchplus.knl sits at the root (for co-op)
 build/
 manual/*.pdf
 test/preview

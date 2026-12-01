@@ -6,9 +6,9 @@
 
 1. **Load it.** Shift + seq, pick **sketchplus**, then press seq. It opens on the Draw Page.
 2. **Draw.** Turn **green** to draw along the beat and **white** to draw up and down. Shift moves the cursor without drawing: hold it, or tap it to keep it on (see *The Draw Page*).
-3. **Erase.** Push **green** for ERASE: the cursor clears what it passes over. Push again for DRAW. Shake the OP-1 to clear the lines and start over (see *Lines and erasing*).
+3. **Erase and shake.** Push **green** for ERASE: the cursor clears what it passes over; push again for DRAW. Shake the OP-1 and the drawing warps like a drawing on liquid; shake it hard, until ERASE fills red, to clear it (see *Shaking*).
 4. **Tilt.** Push **white** for TILT: tilt the OP-1 and the cursor rolls downhill, drawing smooth lines. **Green** sets what it does at the edge, **white** how slick it is (see *Tilt*).
-5. **Quantize.** Push **blue** for the Quantize Page. **White** pulls the lines onto the beat and **orange** into the scale. Push **blue** again to go back (see *The Quantize Page*).
+5. **Quantize.** Push **blue** for the Quantize Page. **White** pulls the lines onto the beat and **orange** into the scale; push either for 0 or 100 %. Push **blue** again to go back (see *The Quantize Page*).
 6. **Play.** Push **orange** on the Draw Page to hold: the drawing loops. Away from the Draw and Quantize Pages, hold a key to play it, transposed (see *Playing it*).
 
 **The Draw Page**
@@ -27,17 +27,17 @@
 |---|---|---|---|---|
 | Turn | Division | Scale | Time | Pitch |
 | Shift + turn | Octaves | Root | Offset | Bars |
-| Push | Draw Page | – | – | – |
+| Push | Draw Page | – | Time 0 / 100 % | Pitch 0 / 100 % |
 
 ## The Draw Page
 
 Sketch+ is the stock Sketch sequencer with a quantizer. Draw lines with the encoders and they play as you drew them. The Quantize Page pulls them onto the beat and into a scale, as far as you like (see *The Quantize Page*).
 
-Load it with Shift + seq, pick **sketchplus**, then press seq. It opens on the Draw Page. The first time, a hand-drawn SKETCH+ is waiting there; shake the OP-1 to clear it (see *Lines and erasing*). It needs hundekraft 3.3.1 or newer.
+Load it with Shift + seq, pick **sketchplus**, then press seq. It opens on the Draw Page. The first time, a hand-drawn SKETCH+ is waiting there; shake the OP-1 hard to clear it (see *Shaking*). It needs hundekraft 3.3.1 or newer.
 
 The top line names the pushes: QUANTIZE for **blue**, ERASE for **green**, TILT for **white**. Each lights up while it's on.
 
-**Shift:** hold it, or tap it to keep the Shift row on until you tap it again. Leaving the page turns it off.
+**Shift:** hold it, or tap it to keep the Shift row on until you tap it again. Leaving the page turns it off. Shift doesn't change a push.
 
 | Encoder | Turn | Shift + turn | Push |
 |---|---|---|---|
@@ -62,7 +62,7 @@ A line makes a new note only when its pitch changes, so a flat stretch is one lo
 - **Hold green + a key:** along the beat. Keys 1 to 16 jump in sixteenths of the drawing, 17 to 24 in eighths.
 - **Hold white + a key:** to that note's height, without the note.
 
-**Start over:** shake the OP-1. The lines go, the cursor returns to the far left, halfway up, and the Quantize Page goes back to its defaults (see *The Quantize Page*). Speed and play direction stay. While tilt is on, a shake doesn't clear (see *Tilt*).
+**Start over:** shake the OP-1 hard until ERASE fills, or flick it upright mid-shake (see *Shaking*). The lines go, the cursor returns to the far left, halfway up, and the Quantize Page goes back to its defaults (see *The Quantize Page*). Speed and play direction stay.
 
 ## Tilt
 
@@ -70,7 +70,7 @@ Push **white** for TILT; it lights up along the top. Tilt the OP-1 and the curso
 
 **Level** is however you hold the OP-1 when tilt comes on, or when you come back to the Draw Page. Small tilts do nothing, so it stays put while you hold it still. The more you tilt, the faster it goes.
 
-With ERASE on, it erases as it rolls. With Shift, it only moves. A shake doesn't clear while tilt is on.
+With ERASE on, it erases as it rolls. With Shift, it only moves: hold or tap Shift, push **white**, and tilt the cursor somewhere new without drawing. Shaking does nothing while tilt is on.
 
 While tilt is on, **green** and **white** set how it moves instead of drawing. Both stay as you set them, the same for synth and drums.
 
@@ -79,26 +79,46 @@ While tilt is on, **green** and **white** set how it moves instead of drawing. B
 | green: Edge | What it does at the edge of the drawing. STOP, to start, holds it there. Right: ROLL, it comes round on the other side and keeps going. Left: BOING, it bounces back, each bounce smaller, until it rests against the edge | ERASE or DRAW |
 | white: Slick | How fast it slides, 1 to 9. It starts at 4: the slicker, the quicker | Tilt off |
 
+## Shaking
+
+The drawing floats on a dish of thick liquid. Shake the OP-1 and it sloshes, stretches and swirls with the shake, and stays as the liquid leaves it.
+
+**Start:** a clear shake, back and forth a few times, starts it. Tilting it, a knock or picking it up never do.
+
+**Shape:** once it's going, shake more gently to shape it subtly, or harder for more. Pulled too far, a line tears and the pieces drift apart.
+
+**Stop:** let up, and a second later the shake is over. The drawing stays as it is until the next clear shake.
+
+**Pour:** shake it tilted and the drawing pours downhill, toward the side or corner you tip down. The harder you shake, the freer it pours.
+
+**Erase:** shake it hard. ERASE along the top fills red letter by letter and the drawing fades; about a second of it clears the drawing. Let up before it's full and it drains away, nothing lost. Or, while shaking, flick the top edge up or down to upright: it pours out at once.
+
+While tilt is on, shaking does nothing (see *Tilt*).
+
 ## The Quantize Page
 
 Push or turn **blue** on the Draw Page for the Quantize Page; QUANTIZE lights up along the top. Push **blue** again for the Draw Page.
 
 **Time** pulls the lines onto the beat, **pitch** into the scale. The grid fades in as you turn them up, so you can see where the lines are going (see *Quantizing*). On the Draw Page, QUANT lights up while either is above 0 %.
 
-It starts at 1/16, 1 bar, major, 3 octaves and root C, with time, pitch and offset at 0. A shake brings these back.
+**Push** **white** to jump time to 100 %, and again for 0 %; **orange** does the same for pitch. From anywhere in between, the first push goes to 100 %.
+
+It starts at 1/16, 1 bar, major, 3 octaves and root C, with time, pitch and offset at 0. Clearing the drawing brings these back.
 
 | Encoder | Turn | Shift + turn | Push |
 |---|---|---|---|
 | blue: Division | The grid's step: 1/4, 1/8, 1/8T, 1/16, 1/16T or 1/32 | Octaves: 1 to 4 | Draw Page |
-| green: Scale | Chromatic, major, minor, dorian, mixolydian, harmonic minor, major pentatonic, minor pentatonic, blues or whole tone | Root key and octave | – |
-| white: Time | 0 to 100 % | Offset | – |
-| orange: Pitch | 0 to 100 % | Bars: 1, 2 or 4 | – |
+| green: Scale | INT (the OP-1's own), chromatic, major, minor, dorian, mixolydian, harmonic minor, major pentatonic, minor pentatonic, blues or whole tone | Root key and octave | – |
+| white: Time | 0 to 100 % | Offset | 0 or 100 % |
+| orange: Pitch | 0 to 100 % | Bars: 1, 2 or 4 | 0 or 100 % |
 
 ## Quantizing
 
 **Time** moves each part of a line toward its step. **Pitch** moves it toward the nearest note of the scale. In between, the drawing morphs from free to quantized, so you can stop anywhere.
 
 Below 100 % pitch, notes glide into each other, and the glide shortens as pitch goes up. At 100 % on both, the notes are clean and separate. Neither changes what you drew, so you can turn them back down at any time.
+
+**INT**, the first scale, follows the OP-1's own key and scale: hundekraft's Scale, or Chord when Scale is off. Change it on the OP-1 and the drawing follows. While it follows, ROOT shows the OP-1's root, dimmed. With neither on, INT plays every note.
 
 **Octaves** sets the range the quantized drawing covers. Fewer octaves squeeze it into a smaller range.
 
@@ -114,7 +134,7 @@ Below 100 % pitch, notes glide into each other, and the glide shortens as pitch 
 
 **Keys:** away from the Draw and Quantize Pages, the keys play the drawing, as in Sketch. Hold a key and it plays from the top until you let go. With hold on, the keys still transpose, and letting go doesn't stop it.
 
-**Transpose:** the root key plays the drawing as drawn. Each scale key above or below moves it a note of the scale, so it stays in key. A key off the scale plays like the scale key below it.
+**Transpose:** the root key plays the drawing as drawn. Each scale key above or below moves it a note of the scale, so it stays in key (with INT, the OP-1's). A key off the scale plays like the scale key below it.
 
 | Key (root C, major) | Plays the drawing |
 |---|---|
@@ -130,5 +150,5 @@ Below 100 % pitch, notes glide into each other, and the glide shortens as pitch 
 ## Good to know
 
 - Synth and drums each have their own drawing and settings. They stay when you switch to another sequencer and back, and after a restart.
-- A drawing holds up to 512 points across all its lines.
+- A drawing holds up to 512 points across all its lines. Shaking adds points along long strokes so they can bend, but never takes a drawing past 384.
 - Sketch+ plays whole semitones. A sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.

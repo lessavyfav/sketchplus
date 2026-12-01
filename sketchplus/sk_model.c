@@ -5,15 +5,34 @@
 const char *const sk_speed_name[SK_SPEEDS] = { "/4", "/2", "X1", "X2", "X4", "X8", "X16" };
 const char *const sk_div_name[SK_DIVS] = { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
 const char *const sk_scale_name[SK_SCALES] = { "CHROM", "MAJOR", "MINOR", "DORIAN", "MIXO", "HARM", "PENT+", "PENT-",
-                                               "BLUES", "WHOLE" };
+                                               "BLUES", "WHOLE", "INT" };
 const char *const sk_dir_name[SK_DIRS] = { "FWD", "BWD", "PING" };
 const char *const sk_edge_name[SK_EDGES] = { "BOING", "STOP", "ROLL" };
 const char *const sk_note_name[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 static const uint8_t speed_16th[SK_SPEEDS] = { 4, 8, 16, 32, 64, 128, 0 };   /* loop = bars x bar x 16 / this; 0: 256 */
 static const uint8_t div_per_bar[SK_DIVS] = { 4, 8, 12, 16, 24, 32 };
 static const uint8_t bars_n[SK_BARS] = { 1, 2, 4 };
-static const uint16_t scale_mask[SK_SCALES] = {   /* bit n: n semitones above the root */
-    0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x06B5, 0x09AD, 0x0295, 0x04A9, 0x04E9, 0x0555 };
+static const uint16_t scale_mask[SK_SCALES] = {   /* bit n: n semitones above the root (INT: when nothing to follow) */
+    0x0FFF, 0x0AB5, 0x05AD, 0x06AD, 0x06B5, 0x09AD, 0x0295, 0x04A9, 0x04E9, 0x0555, 0x0FFF };
+/* INT (0.34): the OP-1's key, one aligned word (written by the player, read anywhere): bit 16 valid, 15..4 mask, 3..0 root */
+static volatile uint32_t harmony;
+void sk_set_harmony(int valid, int root, int mask)
+{
+    mask &= 0xFFF;
+    harmony = valid && mask ? 0x10000u | (uint32_t)mask << 4 | (uint32_t)(((root % 12) + 12) % 12) : 0;
+}
+int sk_follows(const sk_draw *d) { return d->scale == SK_SCALE_INT && (harmony & 0x10000u); }
+static uint16_t mask_of(const sk_draw *d)
+{
+    const uint32_t h = harmony;
+    if (d->scale == SK_SCALE_INT && (h & 0x10000u)) return (uint16_t)(h >> 4 & 0xFFF);
+    return scale_mask[d->scale % SK_SCALES];
+}
+static int root_of(const sk_draw *d)                 /* semitones from C, with its octave */
+{
+    const uint32_t h = harmony;
+    return d->scale == SK_SCALE_INT && (h & 0x10000u) ? (int)(h & 15) : d->root;
+}
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int absi(int v) { return v < 0 ? -v : v; }
@@ -238,17 +257,17 @@ int sk_rows(const sk_draw *d, uint8_t *semis)
     int span = 12 * d->oct, n = 0;
     for (int o = 0; o <= d->oct; o++)
         for (int k = 0; k < 12; k++)
-            if ((scale_mask[d->scale % SK_SCALES] >> k) & 1) {
+            if ((mask_of(d) >> k) & 1) {
                 int t = o * 12 + k;
                 if (t <= span) semis[n++] = (uint8_t)t;
             }
     return n;
 }
-int sk_root_base(const sk_draw *d) { return d->root + 7; }               /* key 1 is F: C is 7 above it */
-int sk_root_key(const sk_draw *d) { return ((d->root % 12 + 12) % 12 + 7) % 12; }
+int sk_root_base(const sk_draw *d) { return root_of(d) + 7; }            /* key 1 is F: C is 7 above it */
+int sk_root_key(const sk_draw *d) { const int r = root_of(d); return ((r % 12 + 12) % 12 + 7) % 12; }
 char *sk_root_name(const sk_draw *d, char *out)
 {
-    int pc = (d->root % 12 + 12) % 12, o = (d->root - pc) / 12;
+    const int root = root_of(d), pc = (root % 12 + 12) % 12, o = (root - pc) / 12;
     const char *n = sk_note_name[pc]; char *p = out;
     while (*n) *p++ = *n++;
     if (o) { *p++ = o > 0 ? '+' : '-'; *p++ = (char)('0' + (o > 0 ? o : -o)); }
@@ -257,7 +276,7 @@ char *sk_root_name(const sk_draw *d, char *out)
 }
 void sk_key_root(sk_state *s, int key, int octave)
 {
-    if ((unsigned)key > 23) return;
+    if ((unsigned)key > 23 || sk_follows(&s->d)) return;          /* INT following: the OP-1 sets the root */
     int r = key - 7 + 12 * octave;                                  /* key 8 (C) at octave 0 is C */
     s->d.root = (int8_t)(r < SK_ROOT_MIN ? SK_ROOT_MIN : r > SK_ROOT_MAX ? SK_ROOT_MAX : r);
     s->changed = 1;
@@ -379,7 +398,8 @@ int sk_show(const sk_draw *d, const sk_tracks *t, int k, int x)
 static int degrees(const sk_draw *d, uint8_t *deg)
 {
     int n = 0;
-    for (int k = 0; k < 12; k++) if ((scale_mask[d->scale % SK_SCALES] >> k) & 1) deg[n++] = (uint8_t)k;
+    const uint16_t m = mask_of(d);
+    for (int k = 0; k < 12; k++) if ((m >> k) & 1) deg[n++] = (uint8_t)k;
     return n;
 }
 static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -561,13 +581,18 @@ int sk_turn(sk_state *s, int knob, int n, int shift)
         }
     } else if (!shift) {
         if (knob == 0) { d->div = (uint8_t)clampi(d->div + n, 0, SK_DIVS - 1); rebuild = 1; }
-        if (knob == 1) d->scale = (uint8_t)clampi(d->scale + n, 0, SK_SCALES - 1);
+        if (knob == 1) {                                  /* left of MAJOR: CHROM, then INT at the left end (0.34, Tim) */
+            static const uint8_t order[SK_SCALES] = { SK_SCALE_INT, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+            int k = 0; while (k < SK_SCALES - 1 && order[k] != d->scale) k++;
+            d->scale = order[clampi(k + n, 0, SK_SCALES - 1)];
+        }
         if (knob == 2) d->amt_t = (uint8_t)clampi(d->amt_t + 2 * n, 0, 100);
         if (knob == 3) d->amt_p = (uint8_t)clampi(d->amt_p + 2 * n, 0, 100);
     } else {
         /* Shift: blue octave span, green root, white x offset, red bars */
         if (knob == 0) d->oct = (uint8_t)clampi(d->oct + n, 1, 4);
-        if (knob == 1) d->root = (int8_t)clampi(d->root + n, SK_ROOT_MIN, SK_ROOT_MAX);   /* past B: C+1; below C: B-1 */
+        if (knob == 1 && !sk_follows(d)) d->root = (int8_t)clampi(d->root + n, SK_ROOT_MIN, SK_ROOT_MAX);   /* past B: C+1;
+                                                         * below C: B-1; INT following: the OP-1 sets it */
         if (knob == 2) { d->off = (uint8_t)wrap(d->off + 2 * n); rebuild = 1; }
         if (knob == 3) { d->bars = (uint8_t)clampi(d->bars + n, 0, SK_BARS - 1); rebuild = 1; }
     }
@@ -644,6 +669,181 @@ int sk_tilt_to(sk_state *s, int32_t fx, int32_t fy, int move)
     s->tl_np = d->npt; s->tl_lx = (int16_t)rx; s->tl_ly = (int16_t)ry;
     d->cx = (uint8_t)x; d->cy = (uint8_t)y; s->changed = 1;
     return 1;
+}
+/* a sine for the deform waves: phase 0..1023 a turn -> -1024..1024 (Bhaskara's, within 0.2 %) */
+static int isin(int p)
+{
+    p &= 1023; const int neg = p >= 512; p &= 511;               /* half a turn: 0..511 */
+    const int a = p * (512 - p);                                  /* 0..65536 */
+    const int v = 4 * a * 1024 / (5 * 65536 - a);                 /* 16 x (pi - x) / (5 pi^2 - 4 x (pi - x)), scaled */
+    return neg ? -v : v;
+}
+/* the Quantize Page's white and orange pushes (0.39, Tim: most of the time he wants to see the extremes): TIME or PITCH
+ * to 100, or from 100 to 0 */
+void sk_quant_snap(sk_state *s, int knob)
+{
+    sk_draw *d = &s->d;
+    if (knob == 2) d->amt_t = d->amt_t >= 100 ? 0 : 100;
+    if (knob == 3) d->amt_p = d->amt_p >= 100 ? 0 : 100;
+    if (knob == 2 || knob == 3) s->changed = 1;
+}
+/* a smooth field over the canvas, -1024..1024: two slow waves, their phases and lengths from seed, drifting with t */
+static int wave(uint32_t seed, int x, int y, int t)
+{
+    uint32_t r = seed * 2654435761u + 0x9E3779B9u;
+    const int p1 = (int)(r >> 22) + t * 3; r = r * 1664525u + 1013904223u;
+    const int p2 = (int)(r >> 22) - t * 2; r = r * 1664525u + 1013904223u;
+    const int kx = 1 + (int)(r >> 31), ky = 1 + (int)((r >> 29) & 1), kx2 = 2 + (int)((r >> 26) & 1);
+    const int a1 = p1 + x * 4 * kx + y * 4 * ky * 256 / SK_YMAX, a2 = p2 + x * 4 * kx2 - y * 3 * 256 / SK_YMAX;
+    return (3 * isin(a1) + 2 * isin(a2)) / 5;
+}
+/* the liquid bends lines, not just their ends: long strokes get points along them (in line, so nothing changes until it
+ * bends), every DENSE_LEN or longer if the drawing would pass DENSE_BUDGET points */
+#define DENSE_LEN (8 * 48)                                 /* 1/48 screen units */
+#define DENSE_BUDGET (SK_MAX_PTS * 3 / 4)                  /* leave room to draw more */
+static int pieces(const sk_pt *a, const sk_pt *b, int len)
+{
+    const int dx = (b->x - a->x) * 57, dy = (b->y - a->y) * 16;
+    const int l = isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
+    return l > len * 3 / 2 ? (l + len / 2) / len : 1;      /* nearest: pieces already split stay whole */
+}
+static void densify(sk_state *s)
+{
+    sk_draw *d = &s->d; static sk_pt out[SK_MAX_PTS];
+    if (d->npt < 2 || d->npt >= DENSE_BUDGET) return;
+    int len = DENSE_LEN, n;
+    for (;;) {                                             /* the finest spacing that fits */
+        n = d->npt;
+        for (int i = 1; i < d->npt; i++) if (!d->pt[i].first) n += pieces(&d->pt[i - 1], &d->pt[i], len) - 1;
+        if (n <= DENSE_BUDGET) break;
+        len = len * 3 / 2;
+    }
+    if (n == d->npt) return;
+    int k = 0;
+    for (int i = 0; i < d->npt; i++) {
+        if (i && !d->pt[i].first) {
+            const sk_pt *a = &d->pt[i - 1], *b = &d->pt[i]; const int m = pieces(a, b, len);
+            for (int j = 1; j < m; j++) {
+                sk_pt q = { (int16_t)(a->x + rdiv((b->x - a->x) * j, m)), (uint8_t)(a->y + rdiv((b->y - a->y) * j, m)), 0 };
+                out[k++] = q;
+            }
+        }
+        out[k++] = d->pt[i];
+    }
+    for (int i = 0; i < k; i++) d->pt[i] = out[i];
+    d->npt = (uint16_t)k; s->changed = 1; s->tl_np = 0xFFFF;
+}
+/* the liquid (0.35, Tim: drawing on a dish of thick liquid and shaking it). Its flow is kept on a grid of SK_FX x SK_FY
+ * points, the canvas's edges its walls (still there: STOP). Each frame the push moves it, unevenly (a field drifting
+ * over the dish, with a little sideways swirl), each grid point pulls toward its neighbours (thickness), drag slows it
+ * (barely a coast), and the drawing rides it, staying where it's left. */
+#define FL_PUSH 18                                         /* 1/16384 g of push: 1/(256 x FL_PUSH) units a frame faster (thick,
+                                                            * Tim: gentle and firm shakes differ) */
+#define FL_DRAG 4                                          /* a quarter of the flow lost a frame: thick, it barely coasts, and
+                                                            * nothing pulls it back (0.36, Tim: 0.35 sprang back, undoing his
+                                                            * shaping), so it stays where it's pushed */
+#define FL_DRIFT 8                                         /* how fast the unevenness drifts, 1/1024 turn a frame */
+#define FL_POUR 192                                        /* 1/16384 g downhill: 1/(256 x FL_POUR) units a frame (20 deg: ~8 units a s) */
+#define FL_POUR_DEAD 860                                   /* under 3 degrees, as tilt mode: no pour */
+#define FL_POUR_X 3                                        /* left and right pour 3 x as fast: the canvas is nearly 4 x as wide as
+                                                            * it's tall, so it reads as much (0.38, Tim: more pronounced) */
+#define FL_POUR_EASE 16                                    /* frames to ease the pour in and out */
+#define FL_STILL 3                                         /* slower than this (1/256 units a frame) is still */
+#define FL_TEAR (10 * 48)                                  /* a segment tears past 3.5 .. 5 x its length and this much longer */
+static int fl_wall(int i, int n, int r)                    /* slower near a wall, over r grid points */
+{
+    const int e = i < n - 1 - i ? i : n - 1 - i;
+    return e <= 0 ? 0 : e >= r ? 1024 : e * 1024 / r;
+}
+static int fl_len(const sk_fluid *f, int i)                /* from point i - 1 to i, 1/48 units */
+{
+    const int dx = (f->px[i] - f->px[i - 1]) * 57 / 256, dy = (f->py[i] - f->py[i - 1]) * 16 / 256;
+    return isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
+}
+static void fl_sync(sk_fluid *f, const sk_state *s)       /* the points where they are now */
+{
+    const sk_draw *d = &s->d; f->np = d->npt;
+    for (int i = 0; i < d->npt; i++) { f->px[i] = wrap(d->pt[i].x + d->off) * 256; f->py[i] = d->pt[i].y * 256; }
+    for (int i = 1; i < d->npt; i++) f->rest[i] = (uint16_t)fl_len(f, i);
+}
+static int fl_slow(int u) { return u > 0 ? u - (u + FL_DRAG - 1) / FL_DRAG : u + (-u + FL_DRAG - 1) / FL_DRAG; }
+static int fl_at(const int32_t g[SK_FY][SK_FX], int px, int py)   /* the flow at a point (1/256 column, height), between grid points */
+{
+    int gx = px * (SK_FX - 1) / 255, gy = py * (SK_FY - 1) / SK_YMAX;
+    int i = gx >> 8, j = gy >> 8, fx = gx & 255, fy = gy & 255;
+    if (i >= SK_FX - 1) { i = SK_FX - 2; fx = 256; }
+    if (j >= SK_FY - 1) { j = SK_FY - 2; fy = 256; }
+    const int top = g[j][i] * (256 - fx) + g[j][i + 1] * fx, bot = g[j + 1][i] * (256 - fx) + g[j + 1][i + 1] * fx;
+    return (top * (256 - fy) + bot * fy) / 65536;
+}
+void sk_fluid_reset(sk_fluid *f) { f->on = 0; f->np = 0; }
+static int fl_dead(int g) { return g > FL_POUR_DEAD ? g - FL_POUR_DEAD : g < -FL_POUR_DEAD ? g + FL_POUR_DEAD : 0; }
+int sk_fluid_step(sk_fluid *f, sk_state *s, int ax, int ay, int gx, int gy)
+{
+    sk_draw *d = &s->d;
+    gx = fl_dead(clampi(gx, -16384, 16384)); gy = fl_dead(clampi(gy, -16384, 16384));
+    if (!f->on) {
+        if ((!ax && !ay && !gx && !gy) || !d->npt) return 0;
+        densify(s); fl_sync(f, s); f->on = 1; f->seed++; f->gx = f->gy = 0;
+        for (int j = 0; j < SK_FY; j++) for (int i = 0; i < SK_FX; i++) f->u[j][i] = f->v[j][i] = 0;
+    } else if (f->np != d->npt) fl_sync(f, s);              /* drawn or erased since: carry what's there now */
+    f->t++;
+    ax = clampi(ax, -32768, 32768); ay = clampi(ay, -32768, 32768);
+    static int32_t tu[SK_FY][SK_FX], tv[SK_FY][SK_FX];
+    for (int j = 1; j < SK_FY - 1; j++) for (int i = 1; i < SK_FX - 1; i++) {
+        if (ax || ay) {                                        /* the push, more here, less there, a little sideways */
+            const int c = i * 255 / (SK_FX - 1), h = j * SK_YMAX / (SK_FY - 1), w = fl_wall(i, SK_FX, 3) * fl_wall(j, SK_FY, 2) / 1024;
+            const int m = 1024 + wave(f->seed, c, h, f->t * FL_DRIFT / 3) * 3 / 4, sw = wave(f->seed ^ 0x5A5A5A5Au, c, h, f->t * FL_DRIFT / 3) / 3;
+            f->u[j][i] += (ax * m - ay * sw) / 1024 * w / 1024 / FL_PUSH;
+            f->v[j][i] += (ay * m + ax * sw) / 1024 * w / 1024 / FL_PUSH;
+        }
+    }
+    for (int j = 0; j < SK_FY; j++) for (int i = 0; i < SK_FX; i++) { tu[j][i] = f->u[j][i]; tv[j][i] = f->v[j][i]; }
+    int moving = 0;
+    for (int j = 1; j < SK_FY - 1; j++) for (int i = 1; i < SK_FX - 1; i++) {   /* thickness, then drag; the walls stay 0 */
+        int u = (4 * tu[j][i] + tu[j][i - 1] + tu[j][i + 1] + tu[j - 1][i] + tu[j + 1][i]) / 8;
+        int v = (4 * tv[j][i] + tv[j][i - 1] + tv[j][i + 1] + tv[j - 1][i] + tv[j + 1][i]) / 8;
+        u = fl_slow(u); v = fl_slow(v);
+        if (u > -FL_STILL && u < FL_STILL) u = 0;
+        if (v > -FL_STILL && v < FL_STILL) v = 0;
+        f->u[j][i] = u; f->v[j][i] = v; moving |= u | v;
+    }
+    f->gx += (gx - f->gx) / FL_POUR_EASE; f->gy += (gy - f->gy) / FL_POUR_EASE;   /* the pour eases in and out */
+    if (!gx && f->gx > -FL_POUR_EASE && f->gx < FL_POUR_EASE) f->gx = 0;
+    if (!gy && f->gy > -FL_POUR_EASE && f->gy < FL_POUR_EASE) f->gy = 0;
+    moving |= f->gx | f->gy;
+    int moved = 0;
+    for (int i = 0; i < f->np; i++) {                          /* the drawing rides it (a column is 19/16 units, a height 1/3) */
+        int u = fl_at((const int32_t (*)[SK_FX])f->u, f->px[i], f->py[i]);
+        int v = fl_at((const int32_t (*)[SK_FX])f->v, f->px[i], f->py[i]);
+        if (f->gx || f->gy) {                                  /* pouring downhill, unevenly, slower by the walls; no slosh back */
+            const int c = f->px[i] / 256, h = f->py[i] / 256;
+            const int wx = c < 24 ? c * 1024 / 24 : c > 231 ? (255 - c) * 1024 / 24 : 1024;
+            const int wy = h < 30 ? h * 1024 / 30 : h > 210 ? (SK_YMAX - h) * 1024 / 30 : 1024;
+            const int w = wx * wy / 1024, m = 1024 + wave(f->seed ^ 0x3C3C3C3Cu, c, h, f->t * FL_DRIFT / 3) * 3 / 4;
+            u += f->gx * m / 1024 * w / 1024 * FL_POUR_X / FL_POUR;
+            v += f->gy * m / 1024 * w / 1024 / FL_POUR;
+        }
+        f->px[i] = clampi(f->px[i] + u * 16 / 19, 0, (SK_COLS - 1) * 256);
+        f->py[i] = clampi(f->py[i] + v * 3, 0, SK_YMAX * 256);
+        const int seam = d->pt[i].x + d->off - wrap(d->pt[i].x + d->off);   /* a line past the seam keeps its side */
+        const int col = (f->px[i] + 128) / 256 + seam - d->off, h = (f->py[i] + 128) / 256;
+        if (col == d->pt[i].x && h == d->pt[i].y) continue;
+        d->pt[i].x = (int16_t)col; d->pt[i].y = (uint8_t)h; moved = 1;
+    }
+    for (int i = 1; i < f->np; i++) {                          /* stretched too far, a line tears (Tim) */
+        if (d->pt[i].first) continue;
+        const int l = fl_len(f, i), r = f->rest[i], k = 896 + (int)(((uint32_t)i * 2654435761u ^ f->seed) >> 24) * 3 / 2;   /* x 256 */
+        if (l > r * k / 256 && l > r + FL_TEAR) { d->pt[i].first = 1; moved = 1; }
+    }
+    if (!moving && !ax && !ay) {                               /* settled: points torn off alone (nothing to draw) go */
+        int k = 0;
+        for (int i = 0; i < d->npt; i++) if (!(d->pt[i].first && (i + 1 == d->npt || d->pt[i + 1].first))) d->pt[k++] = d->pt[i];
+        if (k != d->npt) { d->npt = (uint16_t)k; moved = 1; }
+        f->on = 0;
+    }
+    if (moved) { s->changed = 1; s->tl_np = 0xFFFF; }
+    return moved;
 }
 /* speed: 4.74 units a second a degree past the dead zone, plus 0.0987 a degree squared (at SLICK 5: across the screen
  * in about 8 s at 10 degrees, 2 s at 25), times 2^((slick - 5) / 2), at most 400 units a second. Tim picked SLICK 4 on

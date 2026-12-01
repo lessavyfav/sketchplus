@@ -1,3 +1,4 @@
+#include <math.h>
 /* host tests for the SKETCH+ model: cc -O1 -Wall -Wextra -I../sketchplus sk_test.c ../sketchplus/sk_model.c */
 #include <stdio.h>
 #include <stdlib.h>
@@ -713,6 +714,144 @@ int main(void)
           CHECK(hx > 0 && hy > 0 && hy > hx, "diagonal: both ways (a height is smaller than a column)"); }
     }
 
+    /* INT (0.34, Tim): the leftmost scale, left of CHROM; it follows the OP-1's own key and scale */
+    {
+        sk_init(&s); s.page = SK_PAGE_QUANT; sk_set_harmony(0, 0, 0);
+        CHECK(s.d.scale == 1, "MAJOR to start");
+        sk_turn(&s, 1, -1, 0); CHECK(s.d.scale == 0, "left of MAJOR: CHROM");
+        sk_turn(&s, 1, -1, 0); CHECK(s.d.scale == SK_SCALE_INT && !strcmp(sk_scale_name[s.d.scale], "INT"), "then INT");
+        sk_turn(&s, 1, -3, 0); CHECK(s.d.scale == SK_SCALE_INT, "INT is the left end");
+        sk_turn(&s, 1, 2, 0); CHECK(s.d.scale == 1, "two right: MAJOR again");
+        sk_turn(&s, 1, 30, 0); CHECK(s.d.scale == 9, "WHOLE is still the right end");
+        /* INT with nothing to follow: every note, from Sketch+'s own root, which still turns */
+        s.d.scale = SK_SCALE_INT; s.d.root = 0; uint8_t rows[64];
+        CHECK(sk_rows(&s.d, rows) == 12 * s.d.oct + 1 && !sk_follows(&s.d), "INT, the OP-1's Scale off: chromatic");
+        sk_turn(&s, 1, 2, 1); CHECK(s.d.root == 2, "and ROOT turns (%d)", s.d.root);
+        /* the OP-1 on D major: INT follows it; ROOT is D and doesn't change */
+        s.d.root = 5; sk_set_harmony(1, 2, 0xAB5);
+        char nm[8]; sk_root_name(&s.d, nm);
+        CHECK(sk_follows(&s.d) && !strcmp(nm, "D") && sk_root_base(&s.d) == 9, "INT follows D major (root %s)", nm);
+        sk_turn(&s, 1, 3, 1); sk_key_root(&s, 9, 0);
+        CHECK(s.d.root == 5, "ROOT can't change while following (a turn, a key)");
+        sk_clear(&s); line(0, 0, 255, 240); s.d.amt_t = 0; s.d.amt_p = 100; s.d.oct = 2; rebuild();
+        { const sk_tracks *t = sk_front(&s); int off = 0, n = 0;
+          for (int x = 0; x < SK_COLS; x += 7) { int p = sk_pitch(&s.d, t, 0, x); if (p < 0) continue; n++;
+              int pc = ((p + 5) % 12 + 12) % 12;          /* key 1 is F */
+              if (!((0xAB5 >> ((pc - 2 + 12) % 12)) & 1)) off++; }
+          CHECK(n > 20 && !off, "100 %% PITCH: every note in D major (%d of %d off)", off, n);
+          /* off the page, a key transposes, staying in the OP-1's key */
+          sk_key_play(&s, sk_root_key(&s.d) + 2); off = 0;
+          for (int x = 0; x < SK_COLS; x += 7) { int p = sk_pitch(&s.d, t, 0, x); if (p < 0) continue;
+              int pc = ((p + 5) % 12 + 12) % 12; if (!((0xAB5 >> ((pc - 2 + 12) % 12)) & 1)) off++; }
+          CHECK(!off && s.d.tr_deg == 1, "a key up a step: still in D major (%d off, %d steps)", off, s.d.tr_deg);
+          sk_key_release(&s, sk_root_key(&s.d) + 2);
+          /* the OP-1 changes key while it plays: it follows at once */
+          sk_set_harmony(1, 9, 0x5AD); sk_root_name(&s.d, nm); off = 0;
+          for (int x = 0; x < SK_COLS; x += 7) { int p = sk_pitch(&s.d, t, 0, x); if (p < 0) continue;
+              int pc = ((p + 5) % 12 + 12) % 12; if (!((0x5AD >> ((pc - 9 + 12) % 12)) & 1)) off++; }
+          CHECK(!strcmp(nm, "A") && !off, "the OP-1 on A minor: it follows (%s, %d off)", nm, off); }
+        /* INT saves; a shake goes back to MAJOR */
+        { static int w3[SK_WORDS]; static sk_state u3; int k3 = sk_serialize(&s.d, w3, SK_WORDS);
+          sk_init(&u3); CHECK(sk_parse(&u3.d, w3, k3) && u3.d.scale == SK_SCALE_INT, "INT saves and loads"); }
+        sk_shake(&s); CHECK(s.d.scale == 1, "a shake: MAJOR");
+        sk_set_harmony(0, 0, 0);
+    }
+
+    /* the liquid (0.35, Tim: drawing on a dish of thick liquid and shaking it) */
+    {
+        static sk_fluid f; static int bx[64], by[64];
+        #define START(k) ({ int k_ = (k), i_ = 0; for (; i_ < s.d.npt; i_++) if (s.d.pt[i_].first && k_-- == 0) break; i_; })
+        sk_init(&s); sk_clear(&s); line(10, 180, 246, 180);
+        for (int x = 2; x < 250; x += 12) { s.pen = 0; s.d.cx = (uint8_t)x; s.d.cy = 100; sk_draw_to(&s, x + 4, 100); }   /* short dashes, wall to wall */
+        const int np0 = s.d.npt, nl = sk_lines(&s.d), nd = nl - 1;
+        for (int k = 1; k < nl; k++) { bx[k] = s.d.pt[START(k)].x; by[k] = s.d.pt[START(k)].y; }
+        sk_fluid_reset(&f);
+        CHECK(!sk_fluid_step(&f, &s, 0, 0, 0, 0) && !f.on, "no push: nothing flows");
+        for (int i = 0; i < 5; i++) sk_fluid_step(&f, &s, 3000, 0, 0, 0);   /* a gentle push, as one swing of a shake */
+        CHECK(f.on && s.d.npt > np0 && sk_lines(&s.d) == nl, "a push starts it, and the long line gets points along it (%d -> %d)", np0, s.d.npt);
+        int mid = 0, edge = 0, jump = 0, prev = -999;
+        for (int k = 1; k < nl; k++) {
+            const int dx = s.d.pt[START(k)].x - bx[k];
+            if (k == 1 || k == nl - 1) edge += abs(dx); else if (abs(k - nl / 2) <= 2) mid = mid > dx ? mid : dx;
+        }
+        for (int k = 1; k < nl; k++) {                     /* neighbours move alike, against how far the middle went */
+            const int dx = s.d.pt[START(k)].x - bx[k];
+            if (prev != -999 && abs(dx - prev) > 2 + mid / 3) jump++; prev = dx;
+        }
+        CHECK(mid > 2 && edge < mid && !jump, "pushed right, the middle goes right most, by the walls least, smoothly (%d, %d at the walls, %d jumps)", mid, edge, jump);
+        int coast = 0; { static sk_pt was[SK_MAX_PTS]; for (int i = 0; i < s.d.npt; i++) was[i] = s.d.pt[i];
+          for (int i = 0; i < 3; i++) sk_fluid_step(&f, &s, 0, 0, 0, 0);
+          for (int i = 0; i < s.d.npt; i++) coast |= was[i].x != s.d.pt[i].x; }
+        CHECK(coast, "it coasts on a moment after the push");
+        int n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+        int fin = 0; for (int k = 1; k < nl; k++) if (abs(k - nl / 2) <= 2) { int dx = s.d.pt[START(k)].x - bx[k]; fin = fin > dx ? fin : dx; }
+        CHECK(!f.on && n < 60 && fin >= mid, "then it settles quickly and stays where it was pushed (0.36: no spring back; %d frames, the middle %d from %d)", n, fin, mid);
+        (void)nd;
+        /* shaken: it stays warped, on the canvas */
+        for (int i = 0; i < 60; i++) sk_fluid_step(&f, &s, (int)(9800 * sin(6.2831853 * 5 * i * 0.016)), (int)(4000 * sin(6.2831853 * 3 * i * 0.016)), 0, 0);
+        n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+        { int warped = 0, ok = 1;
+          for (int k = 1; k < nl && k < sk_lines(&s.d); k++) warped += abs(s.d.pt[START(k)].x - bx[k]) + abs(s.d.pt[START(k)].y - by[k]);
+          for (int i = 0; i < s.d.npt; i++) ok &= s.d.pt[i].y <= SK_YMAX && s.d.pt[i].x + s.d.off >= 0 && s.d.pt[i].x + s.d.off < SK_COLS;
+          CHECK(!f.on && warped > 4 && ok, "a shake leaves it warped (%d), on the canvas", warped); }
+        /* the walls stop it */
+        for (int i = 0; i < 200; i++) sk_fluid_step(&f, &s, 30000, 30000, 0, 0);
+        { int ok = 1; for (int i = 0; i < s.d.npt; i++) ok &= s.d.pt[i].y <= SK_YMAX && s.d.pt[i].x + s.d.off >= 0 && s.d.pt[i].x + s.d.off < SK_COLS;
+          CHECK(ok, "pushed hard into a corner, it stays on the canvas"); }
+        n = 0; while (f.on && n < 900) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+        /* tearing: stirred hard, lines break apart, and nothing is left alone to vanish */
+        sk_clear(&s); line(20, 120, 236, 120); line(20, 160, 236, 160); line(20, 80, 236, 80); sk_fluid_reset(&f);
+        for (int i = 0; i < 120; i++) { const double ph = 6.2831853 * 4 * i * 0.016;
+            sk_fluid_step(&f, &s, (int)(16000 * cos(ph)), (int)(16000 * sin(ph)), 0, 0); }
+        n = 0; while (f.on && n < 900) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+        { int lone = 0; for (int i = 0; i < s.d.npt; i++) lone += s.d.pt[i].first && (i + 1 == s.d.npt || s.d.pt[i + 1].first);
+          CHECK(sk_lines(&s.d) > 3 && !lone, "stirred hard, the lines tear apart (3 -> %d lines, %d alone)", sk_lines(&s.d), lone); }
+        /* tilted while shaken: it pours downhill and stays; flat, it doesn't */
+        { int shift[2];
+          for (int g = 0; g < 2; g++) {
+              sk_clear(&s); for (int x = 60; x < 196; x += 12) { s.pen = 0; s.d.cx = (uint8_t)x; s.d.cy = 120; sk_draw_to(&s, x + 4, 120); }
+              int x0 = 0; for (int i = 0; i < s.d.npt; i++) x0 += s.d.pt[i].x; x0 /= s.d.npt;
+              sk_fluid_reset(&f);
+              for (int i = 0; i < 125; i++) {                 /* eased in and out: it starts and ends at rest, as a hand does */
+                  const double u = i / 125.0, e = u < .2 ? u / .2 : u > .8 ? (1 - u) / .2 : 1;
+                  sk_fluid_step(&f, &s, (int)(9800 * e * sin(6.2831853 * 5 * i * 0.016)), 0, g ? 5600 : 0, 0); }
+              n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+              int x1 = 0; for (int i = 0; i < s.d.npt; i++) x1 += s.d.pt[i].x; shift[g] = x1 / s.d.npt - x0;
+          }
+          CHECK(shift[1] > 8 && abs(shift[0]) < shift[1] / 2, "shaken tilted right it pours right and stays (%d), flat not (%d)", shift[1], shift[0]);
+          /* left and right pour 3 x as fast as up and down (0.38, Tim: more pronounced): the same tilt, far edge down */
+          sk_clear(&s); for (int x = 60; x < 196; x += 12) { s.pen = 0; s.d.cx = (uint8_t)x; s.d.cy = 100; sk_draw_to(&s, x + 4, 100); }
+          int y0 = 0; for (int i = 0; i < s.d.npt; i++) y0 += s.d.pt[i].y; y0 /= s.d.npt;
+          sk_fluid_reset(&f);
+          for (int i = 0; i < 125; i++) { const double u = i / 125.0, e = u < .2 ? u / .2 : u > .8 ? (1 - u) / .2 : 1;
+              sk_fluid_step(&f, &s, (int)(9800 * e * sin(6.2831853 * 5 * i * 0.016)), 0, 0, 5600); }
+          n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+          int y1 = 0; for (int i = 0; i < s.d.npt; i++) y1 += s.d.pt[i].y; y1 = y1 / s.d.npt - y0;
+          const double ux = (shift[1] - shift[0]) * 1.1875, uy = y1 / 3.0;
+          CHECK(uy > 1 && ux > 2.2 * uy, "sideways it pours about 3 x as far as up (%.1f units against %.1f)", ux, uy); }
+        /* started again on what's already split: no more points (pieces already split stay whole; only a stroke a shake
+         * stretched gets more) */
+        { sk_clear(&s); line(10, 120, 246, 120); line(30, 40, 30, 230); sk_fluid_reset(&f);
+          sk_fluid_step(&f, &s, 1, 0, 0, 0); n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; }
+          const int np1 = s.d.npt;
+          for (int k = 0; k < 5; k++) { sk_fluid_step(&f, &s, 1, 0, 0, 0); n = 0; while (f.on && n < 600) { sk_fluid_step(&f, &s, 0, 0, 0, 0); n++; } }
+          CHECK(np1 > 4 && s.d.npt == np1, "started five times more: still %d points (%d)", np1, s.d.npt); }
+        /* drawn while it flows: carried too */
+        sk_clear(&s); line(20, 100, 120, 100); sk_fluid_reset(&f); for (int i = 0; i < 4; i++) sk_fluid_step(&f, &s, 8000, 0, 0, 0);
+        line(140, 140, 240, 140); n = s.d.npt; sk_fluid_step(&f, &s, 8000, 0, 0, 0);
+        CHECK(s.d.npt == n && f.np == n && sk_lines(&s.d) == 2, "a line drawn while it flows stays and rides it (%d points)", s.d.npt);
+        /* a big drawing: no points added past the budget */
+        sk_clear(&s); for (int k = 0; k < 200; k++) line(k % 250, 10 + k % 200, k % 250 + 5, 10 + k % 200);
+        n = s.d.npt; sk_fluid_reset(&f); sk_fluid_step(&f, &s, 100, 0, 0, 0);
+        CHECK(s.d.npt == n || s.d.npt <= SK_MAX_PTS * 3 / 4, "a big drawing stays in its budget (%d -> %d)", n, s.d.npt);
+        #undef START
+    }
+
+    /* the Quantize Page's snap (0.39) */
+    { sk_init(&s); s.changed = 0; s.d.amt_t = 0; s.d.amt_p = 99;
+      sk_quant_snap(&s, 2); sk_quant_snap(&s, 3); CHECK(s.d.amt_t == 100 && s.d.amt_p == 100 && s.changed, "0 and 99 -> 100, and saved");
+      sk_quant_snap(&s, 2); sk_quant_snap(&s, 3); CHECK(!s.d.amt_t && !s.d.amt_p, "100 -> 0");
+      s.changed = 0; sk_quant_snap(&s, 0); sk_quant_snap(&s, 1); CHECK(!s.d.amt_t && !s.d.amt_p && !s.changed, "blue and green: nothing"); }
     printf(fails ? "%d FAILED\n" : "all model tests passed\n", fails);
     return fails != 0;
 }
