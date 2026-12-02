@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.png" alt="Sketch+, a drawn sequencer for the OP-1" width="100%">
+  <img src="media/banner.gif" alt="Sketch+, the OP-1 Sketch sequencer fixed to reach its true potential: the Quantize Page pulling lines onto the grid, the playhead ping-ponging, then a line drawn by tilting" width="100%">
 </p>
 
 <p align="center">

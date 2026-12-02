@@ -28,7 +28,7 @@ cd test && cc -I../sketchplus sk_test.c ../sketchplus/sk_model.c -lm -o sk_test 
 
 ## Screens, the manual and these pages
 
-`test/preview.c` writes a frame of the plugin's own screen code as lines and text; `test/opfont_render.py` draws it with the OP-1's own font, read at render time from your firmware's `opfont.svg` (it is never copied into this repository). `manual/make_page.py --font <opfont.svg> --pdf` renders the manual's screens and prints its PDF with Chrome. The README's banner and GIFs in `media/` come from the same renders (`test/readme_gifs.py`, `test/readme_banner.py`; `readme_gifs.py <font> <media> shake.gif` builds just one). The preview's liquid, slosh, hyst, tipout and sideflick scenes run the plugin's own frames on a scripted shake.
+`test/preview.c` writes a frame of the plugin's own screen code as lines and text; `test/opfont_render.py` draws it with the OP-1's own font, read at render time from your firmware's `opfont.svg` (it is never copied into this repository). `manual/make_page.py --font <opfont.svg> --pdf` renders the manual's screens and prints its PDF with Chrome. The README's GIFs in `media/` come from the same renders (`test/readme_gifs.py`; `readme_gifs.py <font> <media> shake.gif` builds just one). The banner, `media/banner.gif`, is `test/readme_banner_montage.py <media> <out.gif>`: the card with its screen running quantize.gif, playmodes.gif, then tilt.gif (Tim: hard cuts, tilt last, quantizing is the heart); `test/readme_banner.py` made the old still one. The preview's liquid, slosh, hyst, tipout and sideflick scenes run the plugin's own frames on a scripted shake.
 
 ## Known limits
 
