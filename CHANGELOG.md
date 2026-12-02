@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.40
+- Faster, same notes: the player works out the scale once a tick instead of once a line, without the slow divisions, and the Quantize Page draws its lines with far less work. Every note is the same as 0.39's (checked over random drawings and settings).
+- For builders: `sk_qz` holds the scale's rows, degrees and root; `divc` divides by a constant as a multiply. `test/speed_sum.c` compares two builds.
+
 ## 0.39
 - Quantize Page pushes (Tim: most of the time he wants to see the extremes): a quick push of white snaps TIME to 100, or from 100 back to 0, and a quick push of orange does the same for PITCH. Turning still sets them in steps of 2. Shift doesn't change the push. Hold stays on orange's push on the Draw Page only (on the Quantize Page it did nothing before).
 - For builders: `sk_quant_snap` in the model; tap() hands the Quantize Page's pushes to it. `test/sk_test.c` and `test/latch_test.c` check 0 and 37 snapping to 100 and 100 to 0 for both, green's push doing nothing, Shift the same, turning still in steps, and white / orange back to tilt / hold on the Draw Page.
