@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41
+- Easier to read (Tim, for every plugin): dim text and labels are 65 % of their bright colour, as on Heaven's Gates 0.43. QUANTIZE, ERASE, TILT and <PUSH in the header, QUANT and HOLD off, and ROOT while following INT. The old ones (about 40 %) were too dark to read.
+- While erasing, ERASE's letters rest in that same dim and the light sweeping them is full green (Tim: the dim should be consistent; 0.40's resting letters would have been darker than ERASE off).
+
 ## 0.40
 - Faster, same notes: the player works out the scale once a tick instead of once a line, without the slow divisions, and the Quantize Page draws its lines with far less work. Every note is the same as 0.39's (checked over random drawings and settings).
 - For builders: `sk_qz` holds the scale's rows, degrees and root; `divc` divides by a constant as a multiply. `test/speed_sum.c` compares two builds.
