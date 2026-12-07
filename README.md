@@ -24,7 +24,7 @@
 <p align="center">
   <a href="https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus.knl"><img alt="Download sketchplus.knl" src="https://img.shields.io/badge/download-sketchplus.knl-FF5B37?style=for-the-badge"></a>
   &nbsp;
-  <a href="https://github.com/lessavyfav/sketchplus/releases/latest"><img alt="The manual (PDF) is on the Releases page" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
+  <a href="https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus-manual.pdf"><img alt="Download the manual (PDF)" src="https://img.shields.io/badge/manual-PDF-698EFF?style=for-the-badge"></a>
 </p>
 
 <br>
@@ -122,7 +122,7 @@ The drawing floats on a dish of thick liquid. A clear shake, back and forth a fe
 
 ## More
 
-- **The manual:** the PDF is on the [Releases page](https://github.com/lessavyfav/sketchplus/releases/latest), and the same text is in [MANUAL.md](MANUAL.md).
+- **The manual:** download [the PDF](https://github.com/lessavyfav/sketchplus/releases/latest/download/sketchplus-manual.pdf), and the same text is in [MANUAL.md](MANUAL.md).
 - **Building it and the tests:** [DEVELOPING.md](DEVELOPING.md).
 
 ## License
