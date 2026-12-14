@@ -87,6 +87,8 @@ typedef struct {
     uint16_t tl_np;                   /* ... valid while the drawing still has this many points */
     int16_t tl_x[SK_TL], tl_y[SK_TL];  /* ... where the cursor really was (1/48 screen units, as the points: x - offset) */
     int16_t tl_lx, tl_ly, tl_ax, tl_ay;   /* ... where it is now, and where this segment really began */
+    uint8_t gen;                      /* bumped by sk_swap: the front table's contents changed (0.44: the screen's
+                                       * still part, unchanged, is not hashed again) */
 } sk_state;
 
 /* callbacks: the player (sketchplus.c) or a test */
@@ -113,6 +115,7 @@ int sk_lines(const sk_draw *d);
  * own root. sk_follows: INT is following a key now (ROOT shows it, dimmed, and can't change) */
 void sk_set_harmony(int valid, int root, int mask);
 int sk_follows(const sk_draw *d);
+uint32_t sk_harmony_word(void);                /* the OP-1's key as last set (0.44: the screen's inputs) */
 int sk_time(const sk_draw *d, const sk_tracks *t, int k, int x);    /* height after time quantizing, or -1 */
 int sk_show(const sk_draw *d, const sk_tracks *t, int k, int x);    /* height as drawn on screen, or -1 */
 int sk_pitch(const sk_draw *d, const sk_tracks *t, int k, int x);   /* note to play (semitones above key 1), or -1 */
@@ -179,6 +182,7 @@ void sk_key_y(sk_state *s, int key);               /* key 0..23: that note's hei
 void sk_toggle_erase(sk_state *s);
 void sk_toggle_tilt(sk_state *s);
 int sk_play_x(const sk_draw *d, uint32_t pos);      /* the column playing at tick pos (direction applied) */
+int sk_play_x_step(const sk_draw *d, uint32_t pos); /* the same for the player (one thread): stepped from its last call */
 void sk_play(sk_state *s, int on);
 /* off the Sketch+ page, as stock Sketch: a key plays the sequence from the start while held, transposed in the
  * Sketch+ scale by the key's distance from the root key; releasing the last key stops it (unless hold is on) */

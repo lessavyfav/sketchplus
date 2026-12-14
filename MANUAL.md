@@ -152,3 +152,4 @@ Below 100 % pitch, notes glide into each other, and the glide shortens as pitch 
 - Synth and drums each have their own drawing and settings. They stay when you switch to another sequencer and back, and after a restart.
 - A drawing holds up to 512 points across all its lines. Shaking adds points along long strokes so they can bend, but never takes a drawing past 384.
 - Sketch+ plays whole semitones. A sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.
+- When the OP-1 is working hard, the playhead steps from one 16th to the next instead of gliding. That keeps the screen light, and the notes play as always.

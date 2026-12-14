@@ -141,7 +141,19 @@ static int parse(int m, const char *text, int len)
 }
 #define SK_TEXT_MAX (SK_WORDS * 5 + 8)                  /* up to 4 digits and a comma each */
 static char sql[SK_TEXT_MAX + 64];
-static sq_store_t store = { .name = "sketchplus", .ser = serialize, .parse = parse, .sql = sql, .cap = sizeof sql,
+/* the timing build (0.43, as Chop And Punch's barcpu): skcpu/skcpu.c defines SK_CPU and includes this file; its own
+ * id, file, store and symbols, so it runs beside Sketch+ or instead of it, with its own saved drawings. cpu/cpu.c
+ * also defines SK_SAME_ID: Sketch+'s own id, store and symbols, so hundekraft sees it as a version of Sketch+ */
+#if defined SK_CPU && !defined SK_SAME_ID
+#define SK_ID "skcpu"
+#define SK_FEATURE FEATURE_skcpu
+#define SK_SCREEN SCREEN_skcpu
+#else
+#define SK_ID "sketchplus"
+#define SK_FEATURE FEATURE_sketchplus
+#define SK_SCREEN SCREEN_sketchplus
+#endif
+static sq_store_t store = { .name = SK_ID, .ser = serialize, .parse = parse, .sql = sql, .cap = sizeof sql,
                             .maxlen = SK_TEXT_MAX + 1 };
 static void initialize(void)
 {
@@ -384,11 +396,20 @@ static const uint8_t white[4] = { 0xFF, 0xFF, 0xFF, 0xFF }, blue[4] = { 0x69, 0x
     ghost[4] = { 0x24, 0x24, 0x2A, 0xFF }, muted_c[4] = { 0x50, 0x50, 0x58, 0xFF };
 /* the grid is grey and fades with its amount: from GRID_MIN at 0 % (shown only on the quantize page) to GRID_MAX at
  * 100 %, smoothly over the whole range (as the prototype) */
+/* a / c for a constant c, as a multiply (0.43): GCC turns (unsigned)x / c back into a signed division (a libgcc call
+ * on the Blackfin) when it can tell x >= 0, so a is hidden from it first (as the model's divc) */
+static inline __attribute__((always_inline)) unsigned udiv_c(unsigned a, unsigned c)
+{
+#ifdef __bfin__
+    __asm__ ("" : "+d"(a));
+#endif
+    return a / c;
+}
 #define GRID_MIN 0x0C
 #define GRID_MAX 0x50
 static void grid_grey(uint8_t *c, int amt)
 {
-    int v = GRID_MIN + (GRID_MAX - GRID_MIN) * amt / 100;
+    int v = GRID_MIN + (int)udiv_c((unsigned)((GRID_MAX - GRID_MIN) * amt), 100u);   /* (amt 0 .. 100) */
     c[0] = c[1] = (uint8_t)v; c[2] = (uint8_t)(v + v / 8); c[3] = 0xFF;   /* a touch cool, like the panel's greys */
 }
 #define W_LINE (OP1_Q10(3) / 2)                         /* the playing line: 1.5 units, as the prototype */
@@ -402,25 +423,125 @@ static void grid_grey(uint8_t *c, int amt)
 #define T_SMALL 1024
 #define PIECE OP1_Q10(12)
 #define XC(c) (OP1_Q10(X0) + OP1_Q10(XW) * (c) / SK_COLS)
-#define YH(h) (OP1_Q10(Y1) - OP1_Q10(Y1 - Y0) * (h) / SK_YMAX)
+#define YH_(h) (OP1_Q10(Y1) - OP1_Q10(Y1 - Y0) * (h) / SK_YMAX)
+/* a height's screen y: a table for 0..255 (2026-12-13: YH_ is a libgcc division, ~190 cycles, and the screen asks
+ * hundreds of times a frame), the division only outside it */
+static int32_t yh_tab[256]; static uint8_t yh_ok;
+static void yh_init(void) { if (!yh_ok) { for (int h = 0; h < 256; h++) yh_tab[h] = YH_(h); yh_ok = 1; } }
+static int32_t yhf(int h) { return (unsigned)h < 256u ? yh_tab[h] : YH_(h); }
+#define YH(h) yhf(h)
+/* the still part's signature (2026-12-13, after HEAVEN'S GATES 0.47): drawn dry, every line and text it would draw is
+ * hashed instead (its place, width and colour), so two frames with one signature draw the same pixels. Since 0.43 the
+ * hash is a chain, one link a call (chain[i]: the first i calls), so a frame that differs only from call i on can put
+ * back a picture kept after those i calls and draw only the rest (see the still part, below). */
+#define CHAIN_N 4096
+static uint8_t dry; static uint32_t sig_h;
+static uint32_t chain_a[CHAIN_N + 1], chain_b[CHAIN_N + 1], *chain = chain_a, *chain_prev = chain_b;
+static int ci, skip_to, keep_at = -1;                   /* calls so far; drawn from skip_to on; kept at keep_at */
+static void sig(uint32_t v) { sig_h = (sig_h ^ v) * 0x01000193u; }
+static void sig_c(const uint8_t *c) { sig((uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24); }
+static void keep_now(void *r);
+#ifdef SK_CPU
+/* the timing build's clock (0.43 cpu): a frame is longer than an audio block on the OP-1, and the screen's thread is
+ * cut into by the callback and other threads, so one span from the frame's start to its end counted them all (Tim's
+ * photo: "201466K", half a second). Instead the frame is timed in short laps, one a draw call (and a row of the kept
+ * picture), and a lap an audio block came in, or one over CPU_STALL, is left out: what's added up is only our own
+ * work, a lap or two short. The blocks are counted by an audio-thread tick (the feature's .tick, this build only). */
+#define CPU_STALL 4000000u                              /* 10 ms: no lap of ours is anywhere near it */
+static volatile uint32_t cpu_blocks;
+static void cpu_tick(const op1_beat_t *b) { (void)b; cpu_blocks++; }
+/* 0.44 cpu2 (Tim's 0.44 cpu photos: 522K still, 934K-BIG playing): the laps are split. A lap that puts a run of the
+ * kept picture back (cpu_stores set: the run's stores) counts to `put`, every other lap to `rest`; the readout shows
+ * cycles a store and the rest a frame, so the picture's cost and everything else can be told apart. */
+static uint32_t lap_t, lap_b, cpu_acc, cpu_stores, put_c, put_n, rest_c; static uint8_t lap_ok;
+static void cpu_lap(void)
+{
+    const uint32_t b0 = cpu_blocks, t = cycles_now(), b1 = cpu_blocks, c = t - lap_t;
+    if (lap_ok && b0 == lap_b && c < CPU_STALL) {
+        cpu_acc += c;
+        if (cpu_stores) { put_c += c; put_n += cpu_stores; } else rest_c += c;
+    }
+    cpu_stores = 0;
+    lap_t = t; lap_b = b1; lap_ok = b0 == b1;           /* (a block between the two reads: the next lap is unsure) */
+}
+static void cpu_start(void) { cpu_acc = put_c = put_n = rest_c = 0; cpu_stores = 0; lap_ok = 0; cpu_lap(); lap_ok = lap_b == cpu_blocks; }
+#define PUT_STORES(n) (cpu_stores = (n))
+#define LAP() cpu_lap()
+#else
+#define PUT_STORES(n) ((void)0)
+#define LAP() ((void)0)
+#endif
+static void dry_end(void) { LAP(); if (++ci <= CHAIN_N) chain[ci] = sig_h; }   /* (dry) a call hashed */
+static int live(void *r) { LAP(); if (ci == keep_at) keep_now(r); return ci++ >= skip_to; }   /* (drawn) draw this call? */
+/* the panel's units, looked up (0.43): sq_line's straight lines snap to the pixel grid and turn the snapped pixels back
+ * into units through sq_unit, a libgcc division each, three a line; sq_line here is the same code with the
+ * divisions looked up, made when the panel's scale or offset changes (Woof 0.17's UX / UY) */
+static int32_t s_scale, s_xoff;
+#define UX_N 880                                        /* half px: x 0 .. 440, y 0 .. 220 */
+#define UY_N 440
+static int32_t ux_t[UX_N], uy_t[UY_N], t_scale = -1, t_xoff;
+static void units_init(void)
+{
+    if (t_scale == s_scale && t_xoff == s_xoff) return;
+    t_scale = s_scale; t_xoff = s_xoff;
+    for (int i = 0; i < UX_N; i++) ux_t[i] = ((((int32_t)i << 9) - s_xoff) * 1024 + s_scale / 2) / s_scale;
+    for (int i = 0; i < UY_N; i++) uy_t[i] = (((int32_t)i << 9) * 1024 + s_scale / 2) / s_scale;
+}
+static int32_t UX(int32_t p) { const uint32_t i = (uint32_t)p >> 9; return !(p & 511) && i < UX_N ? ux_t[i] : ((p - s_xoff) * 1024 + s_scale / 2) / s_scale; }
+static int32_t UY(int32_t p) { const uint32_t i = (uint32_t)p >> 9; return !(p & 511) && i < UY_N ? uy_t[i] : (p * 1024 + s_scale / 2) / s_scale; }
+static int32_t SNAP(int32_t v, int32_t odd, int32_t xa)  /* sq_snap */
+{
+    const int32_t p = v * s_scale / 1024 + (xa ? s_xoff : 0);
+    return odd ? (p & ~1023) + 512 : (p + 512) & ~1023;
+}
+static void line_min(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, const uint8_t *c, int32_t min)   /* sq_linemin */
+{
+    int32_t n = (w + 512) >> 10, odd;
+    if (n < min) n = min;
+    odd = n & 1;
+    if (y0 == y1) {
+        int32_t a = SNAP(x0, 0, 1), b = SNAP(x1, 0, 1);
+        if (a == b && x0 != x1) b += x1 > x0 ? 1024 : -1024;
+        x0 = UX(a); x1 = UX(b); y0 = y1 = UY(SNAP(y0, odd, 0));
+    } else if (x0 == x1) {
+        int32_t a = SNAP(y0, 0, 0), b = SNAP(y1, 0, 0);
+        if (a == b) b += y1 > y0 ? 1024 : -1024;
+        y0 = UY(a); y1 = UY(b); x0 = x1 = UX(SNAP(x0, odd, 1));
+    }
+    sq_rline(r, x0, y0, x1, y1, n << 10, c);
+}
+static void L(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, const uint8_t *c)
+{
+    if (!dry) { if (live(r)) line_min(r, x0, y0, x1, y1, w, c, 2); return; }   /* (sq_line: at least 2 px) */
+    sig((uint32_t)x0); sig((uint32_t)y0); sig((uint32_t)x1); sig((uint32_t)y1); sig((uint32_t)w); sig_c(c); dry_end();
+}
 static void seg(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, const uint8_t *c)
 {
     int32_t dx = x1 - x0, dy = y1 - y0, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, len = ax > ay ? ax : ay;
-    int n = (int)(len / PIECE) + 1;
-    int32_t px = x0, py = y0;
+    int n = (int)udiv_c((uint32_t)len, (uint32_t)PIECE) + 1;  /* (len >= 0: hidden, a multiply; GCC folded the cast back) */
+    if (n == 1) { L(r, x0, y0, x1, y1, w, c); return; }   /* one piece (most): x0 + dx * 1 / 1 is x1, no divisions */
+    /* x0 + dx * k / n for k = 1 .. n, counted up (0.43: two libgcc divisions a piece before): dx = qx * n + rx, both
+     * with dx's sign as C truncates, so dx * k / n is qx * k plus the whole n's in rx * k */
+    int32_t qx = dx ? dx / n : 0, qy = dy ? dy / n : 0;
+#ifdef __bfin__
+    __asm__ ("" : "+d"(qx), "+d"(qy));                  /* (else GCC makes dx - qx * n a second libgcc call, a modulo) */
+#endif
+    const int32_t rx = dx - qx * n, ry = dy - qy * n;
+    int32_t px = x0, py = y0, bx = x0, by = y0, ex = 0, ey = 0;
     for (int k = 1; k <= n; k++) {
-        int32_t qx = x0 + dx * k / n, qy = y0 + dy * k / n;
-        sq_line(r, px, py, qx, qy, w, c);
-        px = qx; py = qy;
+        bx += qx; ex += rx; if (ex >= n) { bx++; ex -= n; } else if (ex <= -n) { bx--; ex += n; }
+        by += qy; ey += ry; if (ey >= n) { by++; ey -= n; } else if (ey <= -n) { by--; ey += n; }
+        L(r, px, py, bx, by, w, c);
+        px = bx; py = by;
     }
 }
 /* text in the OP-1's own font (firmware text objects, op1_synth.h): each slot keeps its place, size and colour
  * from its first use; its string is set only when it changes. The font draws lowercase codes as capitals (its
  * capitals are icons), so strings are folded to lowercase. Host builds (the preview) draw the stroke font instead. */
-#define NSLOTS 41
+#define NSLOTS 42
 enum { S_TITLE, S_QUANTIZE, S_QUANTIZE_D, S_LT, S_PUSH, S_ERASE, S_ERASE_LIT = S_ERASE + 5, S_ERASE_D = S_ERASE_LIT + 5,
        S_NAME0 = S_ERASE_D + 5, S_VALUE0 = S_NAME0 + 4, S_QUANT_ON = S_VALUE0 + 4, S_QUANT_OFF, S_HOLD_ON, S_HOLD_OFF,
-       S_TILT, S_TILT_D, S_ROOT_DN, S_ROOT_DV, S_ERASE_SHK };
+       S_TILT, S_TILT_D, S_ROOT_DN, S_ROOT_DV, S_ERASE_SHK, S_CPU = S_ERASE_SHK + 5 };
 /* ERASE: a slot a letter for each of its colours (at rest, lit, dim, and red as a hard shake fills it: 0.35) */
 #ifndef OP1_HOST
 static uint32_t tobj[NSLOTS][OP1_TEXT_SIZE / 4];
@@ -434,6 +555,10 @@ static void ntext(void *r, int slot, int32_t xq, int y, int size, int align, con
     for (; s[n] && n < 15; n++) b[n] = (char)(s[n] >= 'A' && s[n] <= 'Z' ? s[n] + 32 : s[n]);
     b[n] = 0;
     if (!n || slot >= NSLOTS) return;
+    if (dry) { sig((uint32_t)slot); sig((uint32_t)xq); sig((uint32_t)y << 16 ^ (uint32_t)size << 4 ^ (uint32_t)align);
+               for (int i = 0; i < n; i++) sig((uint8_t)b[i]);
+               sig_c(c); dry_end(); return; }
+    if (!live(r)) return;
 #ifdef OP1_HOST
     (void)slot;
     (void)r; host_text(xq, y, size, align, b, c);                              /* the preview logs it */
@@ -463,8 +588,10 @@ static void label(void *r, int i, const char *name, const char *value, const uin
 static void label_box(void *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, const uint8_t *c)
 {
     const int32_t k = OP1_Q10(2.5);
-    sq_linemin(r, x0 + k, y0, x1 - k, y0, 1024, c, 1); sq_linemin(r, x0 + k, y1, x1 - k, y1, 1024, c, 1);
-    sq_linemin(r, x0, y0 + k, x0, y1 - k, 1024, c, 1); sq_linemin(r, x1, y0 + k, x1, y1 - k, 1024, c, 1);
+    if (dry) { sig(0xB0u); sig((uint32_t)x0); sig((uint32_t)y0); sig((uint32_t)x1); sig((uint32_t)y1); sig_c(c); dry_end(); return; }
+    if (!live(r)) return;
+    line_min(r, x0 + k, y0, x1 - k, y0, 1024, c, 1); line_min(r, x0 + k, y1, x1 - k, y1, 1024, c, 1);
+    line_min(r, x0, y0 + k, x0, y1 - k, 1024, c, 1); line_min(r, x1, y0 + k, x1, y1 - k, 1024, c, 1);
     sq_rline(r, x0, y0 + k, x0 + k, y0, 1024, c); sq_rline(r, x1 - k, y0, x1, y0 + k, 1024, c);
     sq_rline(r, x1, y1 - k, x1 - k, y1, 1024, c); sq_rline(r, x0 + k, y1, x0, y1 - k, 1024, c);
 }
@@ -507,9 +634,10 @@ static void dline(void *r, int x0, int y0, int x1, int y1, int32_t w, const uint
 /* a piece's length for the egg's pen, in 1/16 screen units (a column 19, a height 16/3) */
 static int32_t piece(const sk_pt *a, const sk_pt *b)
 {
-    int32_t x = (b->x - a->x) * 19, y = (b->y - a->y) * 16 / 3;
+    int32_t x = (b->x - a->x) * 19, y = b->y - a->y;     /* |dy * 16 / 3| is |dy| * 16 / 3: unsigned, a multiply */
     if (x < 0) x = -x;
     if (y < 0) y = -y;
+    y = (int32_t)udiv_c((uint32_t)(y * 16), 3u);
     return x > y ? x + y * 3 / 8 : y + x * 3 / 8;
 }
 /* every line exactly as drawn; while the egg draws in (egg < 256), its points only as far as its pen has got */
@@ -532,15 +660,38 @@ static void lines(void *r, const sk_draw *d, int32_t w, const uint8_t *c, int eg
         for (int sh = -SK_COLS; sh <= SK_COLS; sh += SK_COLS) dline(r, x0 + d->off + sh, y0, x1 + d->off + sh, y1, w, c);
     }
 }
-static uint8_t shown[SK_COLS];
+/* what each track shows, kept with everything sk_shown reads (2026-12-13: it was worked out for every track every
+ * frame, up to 3 x 256 columns each, each column a search of the scale's rows): worked out again only when one of
+ * them changed. Compared in full, not hashed, so a kept one is always what sk_shown would give. */
+typedef struct {
+    uint8_t ok, amt_t, amt_p, oct, nrows, steps; int16_t glide;
+    uint8_t rows[64], view[SK_COLS], step[128], out[SK_COLS];
+} shown_t;
+static shown_t shc[SK_MAX_TRACKS];
+static int same_b(const uint8_t *a, const uint8_t *b, int n) { for (int i = 0; i < n; i++) if (a[i] != b[i]) return 0; return 1; }
+static void copy_b(uint8_t *d, const uint8_t *s, int n) { for (int i = 0; i < n; i++) ((volatile uint8_t *)d)[i] = s[i]; }   /* (volatile: no memcpy, the core has none) */
+static const uint8_t *shown_of(const sk_draw *d, const sk_tracks *t, int k)
+{
+    shown_t *c = &shc[k];
+    uint8_t rows[64]; const int nr = sk_rows(d, rows), g = sk_glide_q8(d, 1), ns = t->steps;
+    int same = c->ok && c->amt_t == d->amt_t && c->amt_p == d->amt_p && c->oct == d->oct && c->nrows == nr && c->steps == ns
+               && c->glide == g && same_b(c->rows, rows, nr) && same_b(c->view, t->view[k], SK_COLS)
+               && same_b(c->step, t->step[k], ns);
+    if (!same) {
+        sk_shown(d, t, k, c->out);
+        c->ok = 1; c->amt_t = d->amt_t; c->amt_p = d->amt_p; c->oct = d->oct; c->nrows = (uint8_t)nr; c->steps = (uint8_t)ns;
+        c->glide = (int16_t)g; copy_b(c->rows, rows, nr); copy_b(c->view, t->view[k], SK_COLS); copy_b(c->step, t->step[k], ns);
+    }
+    return c->out;
+}
 static void track(void *r, const sk_draw *d, const sk_tracks *t, int k, const uint8_t *c)   /* what one track plays */
 {
-    sk_shown(d, t, k, shown);
+    const uint8_t *shown = shown_of(d, t, k);
     int px = -1, py = -1;
     for (int x = 0; x < SK_COLS; x++) {
         int y = shown[x] == 255 ? -1 : shown[x];
         if (y < 0) { px = -1; continue; }
-        if (px < 0) { sq_line(r, XC(x), YH(y), XC(x) + OP1_Q10(1), YH(y), W_LINE, c); px = x; py = y; continue; }
+        if (px < 0) { L(r, XC(x), YH(y), XC(x) + OP1_Q10(1), YH(y), W_LINE, c); px = x; py = y; continue; }
         int nx = x + 1 < SK_COLS && shown[x + 1] != 255 ? shown[x + 1] : -1;
         int flat = y == py && nx == y;
         if (flat && x - px < 12) continue;                          /* flat runs: one piece */
@@ -731,91 +882,118 @@ static void tilt(int m, int sh)
     }
     t_cx = d->cx; t_cy = d->cy;
 }
-static void screen_init(void *scr) { (void)scr; }
-static void screen_update(void *scr, int dt)
+/* ---- the still part (2026-12-13, after HEAVEN'S GATES 0.47) ----
+ * Everything but the playhead and its dots is still while it plays: the grid, the drawing, what the tracks play, the
+ * cursor, the header, the labels and their box. 0.41 drew it all every frame, hundreds of lines (each one R246's
+ * sq_unit divisions and rasterizer). Now, once it has drawn the same three frames running, its lit pixels are kept as
+ * runs (memory row, y and length, the pixels); the following frames put them back and draw only the playhead. Its
+ * signature is the still part drawn dry (dry: every line and text hashed, not drawn) with the panel's scale, offset
+ * and rows; the put feeds it to the frame hash (op1_screen_hash). Kept only in a live frame (op1_raster_live: not a
+ * frame skip's record frame; a record frame gets nothing put either), drawn afresh every STILL_AGE frames; over
+ * STILL_WORDS, drawn every frame as before. The playhead is drawn after the header and labels now (they never meet:
+ * the header ends above Y0, the labels' box starts under Y1). */
+#define STILL_WORDS 32768u                              /* 64 KB of runs */
+#define STILL_PAD 0xFFFFu                               /* a word to skip (0.44; no row is that high) */
+#define STILL_AGE 90                                    /* ~3 s at 30 fps */
+static uint16_t still[STILL_WORDS] __attribute__((aligned(4)));
+static int32_t still_n = -1;                            /* words kept; -1: none */
+static uint32_t still_sig, still_fail = 0xFFFFFFFFu;    /* the kept picture's link; one that didn't fit */
+static int still_k, still_age;                          /* the calls it holds; frames shown */
+static int chain_n = -1, same_prev;                     /* the frame before's links; its calls the same as the one before */
+#define KEEP_MIN 8                                      /* calls worth keeping */
+#define KEEP_MORE 32                                    /* kept again once that many more calls stay the same */
+#ifdef OP1_HOST
+extern uint16_t *host_rast_pix;                         /* the host raster's pixels (tests; 0: none) */
+int host_still_off, host_still_puts, host_still_keeps, host_still_max;   /* tests: 1 = never kept (as 0.41 drew it) */
+#define RAST_PIX(r) host_rast_pix
+#define STILL_OFF() host_still_off
+#else
+#define RAST_PIX(r) ((uint16_t *)(uintptr_t)((const uint32_t *)(r))[0])
+#define STILL_OFF() 0
+#endif
+static int px_of(int32_t xq10) { return (int)((xq10 * s_scale / 1024 + s_xoff) >> 10); }
+static int row_of(int32_t yq10) { return (int)((yq10 * s_scale / 1024 + 512) >> 10); }
+/* the lit pixels of device columns x0..x1, rows y0..y1, as runs into still (words, or -1: they don't fit) */
+static int32_t still_keep(void *r, int x0, int x1, int y0, int y1)
 {
-    op1_screen_draw_cached(scr, dt, 0);
-    void *r = op1_raster(); int m = MODE(); initialize(); harmony();
-    {   /* the Shift latch: this is our screen; back after a gap or an event elsewhere, the latch is off */
-        uint32_t now = cycles_now();
-        if (away || (seen && now - seen_at >= SEEN_CYCLES)) latch = 0;
-        away = 0; our_screen = CUR_SCREEN(); seen_at = now; seen = 1;
+    const uint16_t *pix = RAST_PIX(r);
+    if (!pix) return -1;
+    const int rows = op1_panel_rows(r), mrows = (int)((const uint32_t *)r)[3];
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > rows - 1) x1 = rows - 1;
+    if (y1 > rows / 2 - 1) y1 = rows / 2 - 1;
+    if (y1 > 255) y1 = 255;
+    uint32_t n = 0;
+    for (int x = x0; x <= x1; x++) {
+        LAP(); const int row = rows - 1 - x;            /* (op1_plugin.h: pixel (x, y) is pixels[(rows - 1 - x) * 256 + y]) */
+        if (row < 0 || row >= mrows) continue;
+        const uint16_t *col = pix + ((uint32_t)row << 8);
+        for (int y = y0; y <= y1; ) {
+            if (!col[y]) { y++; continue; }
+            int e = y;
+            while (e + 1 <= y1 && col[e + 1]) e++;
+            const uint32_t len = (uint32_t)(e - y + 1);
+            const uint32_t pad = ((n + 2u) ^ (uint32_t)y) & 1u;   /* (0.44: the run's pixels on the raster's word
+                                                                  * parity, so they go back a word at a time) */
+            if (n + pad + 2 + len > STILL_WORDS) return -1;
+            if (pad) still[n++] = STILL_PAD;
+            still[n++] = (uint16_t)row;
+            still[n++] = (uint16_t)(y | (len - 1) << 8);
+            for (int k = y; k <= e; k++) still[n++] = col[k];
+            y = e + 1;
+        }
     }
-    shake(m); tilt(m, SHIFT() != 0 || latch);
-    const sk_state *s = &bank[m]; const sk_draw *d = &s->d; const sk_tracks *t = sk_front(s);
-    int sh = SHIFT() != 0 || latch, q = s->page == SK_PAGE_QUANT, steps = sk_steps(d), bars = 1 << (d->bars % SK_BARS);
-    int quant = d->amt_t || d->amt_p;
+    return (int32_t)n;
+}
+typedef uint32_t u32a __attribute__((may_alias));
+static void still_put(void *r)
+{
+    uint16_t *pix = RAST_PIX(r);
+    if (!pix) return;
+    const uint32_t mrows = ((const uint32_t *)r)[3], used = (uint32_t)still_n;
+    for (uint32_t i = 0; i + 2 <= used; ) {
+        if (still[i] == STILL_PAD) { i++; continue; }
+        const uint32_t row = still[i], y = still[i + 1] & 0xFFu, len = (uint32_t)(still[i + 1] >> 8) + 1u;
+        i += 2; LAP();
+        if (row >= mrows || y + len > 256u || i + len > used) return;
+        uint16_t *d = pix + (row << 8) + y; const uint16_t *src = still + i;
+        if (((uintptr_t)d ^ (uintptr_t)src) & 2u) {      /* (not on the same parity: a pixel a store, as before) */
+            PUT_STORES(len);
+            for (uint32_t k = 0; k < len; k++) d[k] = src[k];
+        } else {                                        /* 0.44: two pixels a store (the raster is write-through:
+                                                         * half the SDRAM writes, half the loop) */
+            uint32_t k = 0;
+            PUT_STORES(((uintptr_t)d & 2u ? 1u : 0u) + ((len - ((uintptr_t)d & 2u ? 1u : 0u) + 1u) >> 1));
+            if ((uintptr_t)d & 2u) { d[0] = src[0]; k = 1; }
+            volatile u32a *dw = (volatile u32a *)(void *)(d + k); const u32a *sw = (const u32a *)(const void *)(src + k);
+            for (uint32_t j = (len - k) >> 1; j; j--) *dw++ = *sw++;
+            if ((len - k) & 1u) d[len - 1] = src[len - 1];
+        }
+        i += len;
+    }
+    LAP();
+}
+static void keep_now(void *r)                           /* the raster holds the still part's first ci calls: keep them */
+{
+    const int32_t w = still_keep(r, px_of(0), px_of(OP1_Q10(320)), row_of(0), row_of(OP1_Q10(152)));
+    if (w >= 0) { still_n = w; still_k = ci; still_sig = chain[ci]; still_age = 0; }
+    else still_fail = chain[ci];                        /* (too many: not tried again for this picture) */
+#ifdef OP1_HOST
+    if (w >= 0) host_still_keeps++;
+    if (w > host_still_max) host_still_max = w;
+#endif
+}
+typedef struct { const sk_state *s; const sk_draw *d; const sk_tracks *t; int sh, q, steps, bars, quant, egg, at; uint8_t fade[4]; } still_t;
+static void still_part(void *r, const still_t *c)       /* drawn, or (dry) hashed */
+{
+    const sk_state *s = c->s; const sk_draw *d = c->d; const sk_tracks *t = c->t;
+    const int sh = c->sh, q = c->q, steps = c->steps, bars = c->bars, quant = c->quant, egg = c->egg;
+    const uint8_t *fade = c->fade;
     char val[24];
-    /* the quantize grid, faint, brighter as the amounts go up (as the prototype): beat lines full height, other
-     * steps as short ticks, scale rows as ticks at both sides (octaves longer) */
-    if (q || d->amt_t) {
-        static uint8_t c[4]; grid_grey(c, d->amt_t);
-        int per_beat = steps / (bars * 4); if (per_beat < 1) per_beat = 1;
-        for (int k = 0; k <= steps; k++) {
-            int32_t x = XC(k * SK_COLS / steps);
-            if (k % per_beat == 0) seg(r, x, OP1_Q10(Y0), x, OP1_Q10(Y1), W_THIN, c);
-            else { sq_line(r, x, OP1_Q10(Y0), x, OP1_Q10(Y0 + 3), W_THIN, c); sq_line(r, x, OP1_Q10(Y1 - 3), x, OP1_Q10(Y1), W_THIN, c); }
-        }
-    }
-    if (q || d->amt_p) {
-        static uint8_t c[4]; grid_grey(c, d->amt_p);
-        uint8_t rows[64]; int n = sk_rows(d, rows);
-        for (int i = 0; i < n; i++) {
-            int32_t y = YH(rows[i] * SK_YMAX / (12 * d->oct)), len = OP1_Q10(rows[i] % 12 ? 3 : 6);   /* octaves longer */
-            sq_line(r, XC(0) - len, y, XC(0), y, W_THIN, c);
-            sq_line(r, XC(SK_COLS), y, XC(SK_COLS) + len, y, W_THIN, c);
-        }
-    }
-    /* the drawing: exact lines; once quantizing changes what plays, they go grey under what plays (white, or grey
-     * for a line cut by the 6-note limit) */
-    int egg = 256;                                       /* the egg's progress in 1/256ths: 256 drawn */
-    if (egg_on) {
-        uint32_t el = cycles_now() - egg_at;
-        if (egg_m != m || d->npt != egg_to || el >= EGG_CYCLES) egg_on = 0;
-        else egg = (int)(el / (EGG_CYCLES / 256));
-    }
-    uint8_t fade[4] = { 0xFF, 0xFF, 0xFF, 0xFF };        /* a hard shake fades the drawing as the meter fills (0.35) */
-    for (int i = 0; i < 3; i++) fade[i] = (uint8_t)(0xFF - 0xB0 * emeter / ERASE_FULL);
-    lines(r, d, quant ? W_THIN : W_LINE, quant ? ghost : fade, egg);
-    if (quant) for (int k = 0; k < t->n; k++) track(r, d, t, k, (s->muted >> k) & 1 ? muted_c : fade);
-    /* cursor, or the eraser on the draw page (Shift held: the cursor, as it moves without erasing) */
-    int32_t cx = XC(d->cx), cy = YH(d->cy);
-    if (s->erase && !sh && !q) {
-        int32_t hy = YH(0) - YH(SK_ER_Y);
-        box(r, cx, cy, XC(SK_ER_X) - XC(0), hy, orange);
-    } else box(r, cx, cy, OP1_Q10(3), OP1_Q10(3), orange);
-    /* playhead, with a dot on each sounding line */
-    if (s->playing || s->keyplay) {
-        int x = sk_play_x(d, s->pos ? s->pos - 1 : 0);
-        seg(r, XC(x), OP1_Q10(Y0), XC(x), OP1_Q10(Y1), W_THIN, grey);
-        for (int i = 0; i < SK_VOICES; i++) {
-            int k = s->v[i].trk; if (k < 0 || k >= t->n) continue;
-            int y = sk_show(d, t, k, x); if (y < 0) continue;
-            sq_line(r, XC(x) - OP1_Q10(1), YH(y), XC(x) + OP1_Q10(1), YH(y), OP1_Q10(3), orange);
-        }
-    }
-    /* the header, as HEAVEN'S GATES': the title in white, then what the pushes do, bright while on: QUANTIZE in blue,
-     * ERASE in green (green's push, 0.30; while erasing, a light sweeps it: sweep()), TILT in white's grey (Tim's
-     * mockup, 0.30: centred between ERASE and <PUSH), <PUSH in dark grey. QUANTIZE and ERASE start in the green and
-     * white columns, <PUSH ends at the window's right edge (widths from the font model: quantize 60.4, erase 37.8,
-     * tilt 27.0; the letters' places too) */
-    ntext(r, S_TITLE, OP1_Q10(LEFT_X), 5, 12, 0, "sketch+", white);
-    ntext(r, q ? S_QUANTIZE : S_QUANTIZE_D, OP1_Q10(COL_X[1]), 6, 11, 0, "quantize", q ? blue : d_blue);
-    {
-        static const char *const er[5] = { "e", "r", "a", "s", "e" };
-        static const int32_t erx[5] = { 0, 7980, 15959, 25506, 34009 };        /* Q10 units from E */
-        const int on = s->erase && !q, at = sweep(on);
-        for (int i = 0; i < 5; i++) {
-            const int lit = i == at, red = eflash || emeter > i * ERASE_FULL / 5;   /* a hard shake fills it (0.35) */
-            if (red) { ntext(r, S_ERASE_SHK + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i], orange); continue; }
-            ntext(r, (!on ? S_ERASE_D : lit ? S_ERASE_LIT : S_ERASE) + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i],
-                  !on ? d_green : lit ? er_g_lit : er_g);
-        }
-    }
-    { const int on = s->tilt && !q;
-      ntext(r, on ? S_TILT : S_TILT_D, OP1_Q10(234.4), 6, 11, 0, "tilt", on ? lgrey : d_lgrey); }
-    ntext(r, S_LT, OP1_Q10(275), 7, 11, 0, "<", d_lgrey);               /* a unit low: the font's sits a hair high */
-    ntext(r, S_PUSH, OP1_Q10(281), 6, 11, 0, "push", d_lgrey);
+    /* in order of how often they change, the steadiest first, so an edit redraws only from the first call it changes
+     * (0.43: the encoders' labels first; then the window; the box after the cursor and the header after the window,
+     * as before, as they come within a pixel or so of them) */
     /* the four encoders */
     if (!q && !sh) {
         lit(r, 0, S_QUANT_ON, quant, "QUANT", blue, d_blue);                   /* lit while quantizing at all */
@@ -840,16 +1018,259 @@ static void screen_update(void *scr, int dt)
             ntext(r, S_ROOT_DN, OP1_Q10(COL_X[1]), ROW_Y0, 11, 0, "ROOT", d_green);
             ntext(r, S_ROOT_DV, OP1_Q10(COL_X[1]), ROW_Y1, 11, 0, val, d_green);
         } else label(r, 1, "ROOT", val, green);
-        { int o = d->off * steps * 10 / SK_COLS; char *p = sq_num(val, (uint32_t)(o / 10), 1); p = sq_cat(p, ".");
-          sq_num(p, (uint32_t)(o % 10), 1); }
+        { const unsigned o = udiv_c((unsigned)(d->off * steps * 10), SK_COLS), o10 = udiv_c(o, 10u); char *p = sq_num(val, o10, 1); p = sq_cat(p, ".");
+          sq_num(p, o - o10 * 10u, 1); }
         label(r, 2, "OFFSET", val, lgrey);
         sq_num(val, (uint32_t)bars, 1); label(r, 3, "BARS", val, orange);
     }
+    /* the quantize grid, faint, brighter as the amounts go up (as the prototype): beat lines full height, other
+     * steps as short ticks, scale rows as ticks at both sides (octaves longer) */
+    if (q || d->amt_t) {
+        static uint8_t c[4]; grid_grey(c, d->amt_t);
+        static int g_steps = -1, g_bars, g_pb, g_cq, g_cr;   /* (three libgcc divisions, only when these change) */
+        if (g_steps != steps || g_bars != bars) { g_steps = steps; g_bars = bars; g_pb = steps / (bars * 4); g_cq = SK_COLS / steps; g_cr = SK_COLS % steps; }
+        int per_beat = g_pb; if (per_beat < 1) per_beat = 1;
+        /* k * SK_COLS / steps and k % per_beat counted up, not divided (2026-12-13: two libgcc calls a step, up to 129) */
+        const int cq = g_cq, cr = g_cr;
+        for (int k = 0, col = 0, rem = 0, b = 0; k <= steps; k++) {
+            int32_t x = XC(col);
+            if (b == 0) seg(r, x, OP1_Q10(Y0), x, OP1_Q10(Y1), W_THIN, c);
+            else { L(r, x, OP1_Q10(Y0), x, OP1_Q10(Y0 + 3), W_THIN, c); L(r, x, OP1_Q10(Y1 - 3), x, OP1_Q10(Y1), W_THIN, c); }
+            col += cq; rem += cr; if (rem >= steps) { rem -= steps; col++; }
+            if (++b == per_beat) b = 0;
+        }
+    }
+    if (q || d->amt_p) {
+        static uint8_t c[4]; grid_grey(c, d->amt_p);
+        uint8_t rows[64]; int n = sk_rows(d, rows);
+        for (int i = 0; i < n; i++) {
+            const unsigned sy = (unsigned)rows[i] * SK_YMAX, span = 12u * d->oct;   /* (unsigned, by a constant: udiv_c) */
+            const unsigned h = span == 12 ? udiv_c(sy, 12u) : span == 24 ? udiv_c(sy, 24u) : span == 36 ? udiv_c(sy, 36u) : span == 48 ? udiv_c(sy, 48u) : sy / span;
+            int32_t y = YH((int)h), len = OP1_Q10((unsigned)rows[i] % 12u ? 3 : 6);   /* octaves longer */
+            L(r, XC(0) - len, y, XC(0), y, W_THIN, c);
+            L(r, XC(SK_COLS), y, XC(SK_COLS) + len, y, W_THIN, c);
+        }
+    }
+    /* the drawing: exact lines; once quantizing changes what plays, they go grey under what plays (white, or grey
+     * for a line cut by the 6-note limit) */
+    lines(r, d, quant ? W_THIN : W_LINE, quant ? ghost : fade, egg);
+    if (quant) for (int k = 0; k < t->n; k++) track(r, d, t, k, (s->muted >> k) & 1 ? muted_c : fade);
+    /* cursor, or the eraser on the draw page (Shift held: the cursor, as it moves without erasing) */
+    int32_t cx = XC(d->cx), cy = YH(d->cy);
+    if (s->erase && !sh && !q) {
+        int32_t hy = YH(0) - YH(SK_ER_Y);
+        box(r, cx, cy, XC(SK_ER_X) - XC(0), hy, orange);
+    } else box(r, cx, cy, OP1_Q10(3), OP1_Q10(3), orange);
     label_box(r, OP1_Q10(X0) - OP1_Q10(0.5), BOX_TOP, OP1_Q10(X0 + XW) + OP1_Q10(0.5), !q && !sh && !s->tilt ? BOX_BOT1 : BOX_BOT2, lgrey);
+    /* the header, as HEAVEN'S GATES': the title in white, then what the pushes do, bright while on: QUANTIZE in blue,
+     * ERASE in green (green's push, 0.30; while erasing, a light sweeps it: sweep()), TILT in white's grey (Tim's
+     * mockup, 0.30: centred between ERASE and <PUSH), <PUSH in dark grey. QUANTIZE and ERASE start in the green and
+     * white columns, <PUSH ends at the window's right edge (widths from the font model: quantize 60.4, erase 37.8,
+     * tilt 27.0; the letters' places too) */
+#ifndef SK_CPU                                          /* (the timing build: its readout in the title's place) */
+    ntext(r, S_TITLE, OP1_Q10(LEFT_X), 5, 12, 0, "sketch+", white);
+#endif
+    ntext(r, q ? S_QUANTIZE : S_QUANTIZE_D, OP1_Q10(COL_X[1]), 6, 11, 0, "quantize", q ? blue : d_blue);
+    {
+        static const char *const er[5] = { "e", "r", "a", "s", "e" };
+        static const int32_t erx[5] = { 0, 7980, 15959, 25506, 34009 };        /* Q10 units from E */
+        const int on = s->erase && !q, at = c->at;
+        for (int i = 0; i < 5; i++) {
+            const int lit = i == at, red = eflash || emeter > (int)udiv_c((unsigned)(i * ERASE_FULL), 5u);   /* a hard shake fills it (0.35) */
+            if (red) { ntext(r, S_ERASE_SHK + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i], orange); continue; }
+            ntext(r, (!on ? S_ERASE_D : lit ? S_ERASE_LIT : S_ERASE) + i, OP1_Q10(COL_X[2]) + erx[i], 6, 11, 0, er[i],
+                  !on ? d_green : lit ? er_g_lit : er_g);
+        }
+    }
+    { const int on = s->tilt && !q;
+      ntext(r, on ? S_TILT : S_TILT_D, OP1_Q10(234.4), 6, 11, 0, "tilt", on ? lgrey : d_lgrey); }
+    ntext(r, S_LT, OP1_Q10(275), 7, 11, 0, "<", d_lgrey);               /* a unit low: the font's sits a hair high */
+    ntext(r, S_PUSH, OP1_Q10(281), 6, 11, 0, "push", d_lgrey);
 }
-const op1_screen_t SCREEN_sketchplus = { screen_init, screen_update };
-static const op1_seq_type_t type = { .name = "sketchplus", .player = get_player, .svg = "sketchplus.svg",
-                                     .screen = &SCREEN_sketchplus, .key = page_key, .press = press, .turn = turn,
+#ifdef SK_CPU
+/* the timing build's readout, in the title's place: the screen's cycles a frame in thousands (from after the art to
+ * the playhead's last dot), the peak of the last 32 frames (about a second) and the peak since the page, the mode,
+ * Shift, ERASE, TILT or HOLD last changed. Drawn after the still part, so the cache still works. */
+static uint32_t cpu_win, cpu_show, cpu_peak, cpu_key = 0xFFFFFFFFu; static int cpu_n;
+static void cpu_note(uint32_t c, uint32_t key)
+{
+    if (key != cpu_key) { cpu_key = key; cpu_peak = 0; }
+    if (c > cpu_win) cpu_win = c;
+    if (c > cpu_peak) cpu_peak = c;
+    if (++cpu_n >= 32) { cpu_show = cpu_win; cpu_win = 0; cpu_n = 0; }
+}
+static char *cpu_k(char *p, uint32_t c)                 /* "123k", at most 4 characters ("big" from a million) */
+{
+    if (c >= 999500u) return sq_cat(p, "big");
+    p = sq_num(p, (int)udiv_c(c + 500u, 1000u), 1); return sq_cat(p, "k");
+}
+/* cpu2: the least of the last 32 frames that put the picture back (the least: a frame another thread cut into reads
+ * high), of cycles a store and of the rest of the frame */
+static uint32_t cps_min = 0xFFFFFFFFu, rest_min = 0xFFFFFFFFu, cps_show, rest_show; static int put_frames;
+static void cpu_note2(void)
+{
+    if (put_n >= 256u) {                                /* (a frame that put a picture back) */
+        const uint32_t cps = put_c / put_n;             /* (one division a frame) */
+        if (cps < cps_min) cps_min = cps;
+        if (rest_c < rest_min) rest_min = rest_c;
+        if (++put_frames >= 32) { cps_show = cps_min; rest_show = rest_min; cps_min = rest_min = 0xFFFFFFFFu; put_frames = 0; }
+    }
+}
+static void cpu_draw(void *r)
+{
+    char b[24], *p;
+    if (cps_show) { p = sq_num(b, cps_show > 9999u ? 9999 : (int)cps_show, 1); p = sq_cat(p, " "); cpu_k(p, rest_show); }
+    else { p = cpu_k(b, cpu_show); p = sq_cat(p, " "); cpu_k(p, cpu_peak); }    /* (no picture put back yet) */
+    ntext(r, S_CPU, OP1_Q10(LEFT_X), 5, 12, 0, b, white);
+}
+#endif
+/* 0.44: the still part's inputs, hashed: what it reads (above) from the drawing, its tracks (by sk_swap's count), the
+ * state, the frame's egg / fade / sweep, the shake's meter, the OP-1's key and the panel. The same as the frame
+ * before's: the dry run would give the same chain, so it isn't run again (while only the playhead moves). Host builds
+ * run it anyway and count any frame where it would have differed (host_reuse_bad). */
+static uint32_t in_h, in_last; static uint8_t in_have;
+static inline void in_w(uint32_t v) { in_h = (in_h ^ v) * 16777619u; }
+static uint32_t in_sig(int m, const still_t *c, void *r)
+{
+    const sk_state *s = c->s; const sk_draw *d = c->d;
+    in_h = 0x811C9DC5u;
+    in_w((uint32_t)m | (uint32_t)c->sh << 2 | (uint32_t)c->q << 3 | (uint32_t)c->quant << 4 | (uint32_t)(c->at + 1) << 8);
+    in_w((uint32_t)c->steps | (uint32_t)c->bars << 16); in_w((uint32_t)c->egg); in_w((uint32_t)egg_from);
+    in_w((uint32_t)c->fade[0] | (uint32_t)c->fade[1] << 8 | (uint32_t)c->fade[2] << 16 | (uint32_t)c->fade[3] << 24);
+    in_w((uint32_t)s->front | (uint32_t)s->gen << 8 | (uint32_t)s->page << 16 | (uint32_t)s->playing << 24);
+    in_w((uint32_t)s->erase | (uint32_t)s->tilt << 8 | (uint32_t)s->muted << 16);
+    in_w((uint32_t)emeter); in_w((uint32_t)eflash); in_w(sk_harmony_word());   /* (the OP-1's key, as harmony() left it) */
+    in_w((uint32_t)s_scale); in_w((uint32_t)s_xoff); in_w((uint32_t)op1_panel_rows(r));
+    in_w((uint32_t)d->npt | (uint32_t)d->speed << 16 | (uint32_t)d->div << 24);
+    in_w((uint32_t)d->bars | (uint32_t)d->scale << 8 | (uint32_t)d->oct << 16 | (uint32_t)d->amt_t << 24);
+    in_w((uint32_t)d->amt_p | (uint32_t)d->off << 8 | (uint32_t)d->cx << 16 | (uint32_t)d->cy << 24);
+    in_w((uint32_t)d->dir | (uint32_t)d->slick << 8 | (uint32_t)d->edge << 16 | (uint32_t)(uint8_t)d->root << 24);
+    in_w((uint32_t)(uint8_t)d->tr_deg | (uint32_t)(uint8_t)d->tr_semi << 8);
+    for (int i = 0; i < d->npt; i++)
+        in_w((uint32_t)(uint16_t)d->pt[i].x | (uint32_t)d->pt[i].y << 16 | (uint32_t)d->pt[i].first << 24);
+    return in_h;
+}
+#ifdef OP1_HOST
+int host_reuse_n, host_reuse_bad;
+#endif
+/* the playhead as last shown (0.46: on the 16ths while the OP-1 is overloaded) */
+#define PH_16TH (SK_TPB / 4)                            /* player ticks a 16th */
+static int ph_x, ph_n; static int16_t ph_y[SK_VOICES]; static uint32_t ph_q; static uint8_t ph_m, ph_have;
+#ifdef OP1_HOST
+int host_heavy;                                         /* the tests' frame governor */
+#define GFX_HEAVY() (host_heavy)
+#else
+#define GFX_HEAVY() (op1_gfx_heavy())
+#endif
+static void screen_init(void *scr) { (void)scr; }
+static void screen_update(void *scr, int dt)
+{
+    op1_screen_draw_cached(scr, dt, 0);
+    void *r = op1_raster();
+#ifdef SK_CPU
+    cpu_start();
+#endif
+    int m = MODE(); initialize(); harmony(); yh_init();
+    {   /* the Shift latch: this is our screen; back after a gap or an event elsewhere, the latch is off */
+        uint32_t now = cycles_now();
+        if (away || (seen && now - seen_at >= SEEN_CYCLES)) latch = 0;
+        away = 0; our_screen = CUR_SCREEN(); seen_at = now; seen = 1;
+    }
+    LAP(); shake(m); LAP(); tilt(m, SHIFT() != 0 || latch); LAP();
+    const sk_state *s = &bank[m]; const sk_draw *d = &s->d; const sk_tracks *t = sk_front(s);
+    still_t c = { s, d, t, SHIFT() != 0 || latch, s->page == SK_PAGE_QUANT, sk_steps(d), 1 << (d->bars % SK_BARS),
+                  d->amt_t || d->amt_p, 256, -1, { 0xFF, 0xFF, 0xFF, 0xFF } };
+    /* the egg's progress in 1/256ths (256: drawn) */
+    if (egg_on) {
+        uint32_t el = cycles_now() - egg_at;
+        if (egg_m != m || d->npt != egg_to || el >= EGG_CYCLES) egg_on = 0;
+        else c.egg = (int)(el / (EGG_CYCLES / 256));
+    }
+    for (int i = 0; i < 3; i++) c.fade[i] = (uint8_t)(0xFF - (int)udiv_c((unsigned)(0xB0 * emeter), ERASE_FULL));   /* a hard shake fades it (0.35) */
+    c.at = sweep(s->erase && !c.q);                     /* (once a frame: the dry run and the drawing see one step) */
+    /* the still part: kept, or drawn (see above) */
+    s_scale = op1_dev_scale(); s_xoff = op1_dev_xoff(); LAP(); units_init(); LAP();
+    const uint32_t ins = in_sig(m, &c, r);
+    uint32_t *const spare = chain;
+    const int reuse = in_have && ins == in_last;        /* the same inputs: last frame's chain is this frame's */
+    in_last = ins; in_have = 1;
+    int n, same = 0;
+    static int calls;                                   /* the still part's calls, all of them (past CHAIN_N too) */
+#if defined OP1_HOST && !defined SK_NO_CHECK             /* (SK_NO_CHECK: for counting the work a frame) */
+    if (reuse) {                                        /* (the host checks it: the dry run, compared) */
+        host_reuse_n++;
+        sig_h = 0x811C9DC5u; sig((uint32_t)s_scale); sig((uint32_t)s_xoff); sig((uint32_t)op1_panel_rows(r));
+        ci = 0; chain[0] = sig_h; dry = 1; still_part(r, &c); dry = 0;
+        const int n2 = ci < CHAIN_N ? ci : CHAIN_N; int bad = n2 != chain_n || ci != calls;
+        for (int i = 0; !bad && i <= n2; i++) bad = chain[i] != chain_prev[i];
+        host_reuse_bad += bad;
+    }
+#endif
+    if (reuse) { chain = chain_prev; n = chain_n; same = n; }
+    else {
+        sig_h = 0x811C9DC5u; sig((uint32_t)s_scale); sig((uint32_t)s_xoff); sig((uint32_t)op1_panel_rows(r));
+        ci = 0; chain[0] = sig_h; dry = 1; still_part(r, &c); dry = 0;
+        calls = ci; n = ci < CHAIN_N ? ci : CHAIN_N;    /* the calls with a link */
+        /* the first calls the same as the frame before's */
+        { const int m2 = n < chain_n ? n : chain_n; while (same < m2 && chain[same + 1] == chain_prev[same + 1]) same++; }
+    }
+    const int steady = same < same_prev ? same : same_prev;   /* ... and the one before that's: three frames */
+    const int can = !STILL_OFF(), on = op1_raster_live(r);
+    const int use = can && still_n >= 0 && still_k <= n && chain[still_k] == still_sig && still_age < STILL_AGE;
+    skip_to = 0; keep_at = -1;
+    if (use) {
+        if (on) still_put(r);                           /* (a record frame's pixels are thrown away) */
+        still_age++; skip_to = still_k;
+        op1_screen_hash(scr, still_sig);                /* (the frame skip: these pixels aren't drawn through the raster) */
+#ifdef OP1_HOST
+        host_still_puts++;
+#endif
+    } else still_n = -1;
+    if (can && on && chain[steady] != still_fail && (use ? steady >= still_k + KEEP_MORE : steady >= KEEP_MIN))
+        keep_at = steady;                               /* kept as it's drawn, once its first `steady` calls are */
+    if (!(use && still_k >= calls && keep_at < 0)) {        /* (0.44: all of it put back and nothing to keep: no pass) */
+        ci = 0; still_part(r, &c);
+        if (ci == keep_at) keep_now(r);                 /* (the whole still part) */
+    }
+    skip_to = 0; keep_at = -1;
+    if (reuse) chain = spare;                           /* (chain_prev stays: it is this frame's too) */
+    else { uint32_t *x = chain_prev; chain_prev = chain; chain = x; }
+    chain_n = n; same_prev = same;
+    /* what moves: the playhead, with a dot on each sounding line. While the OP-1 is overloaded (the core's frame
+     * governor is on) it moves in steps: the frames between show the same picture, so the core skips them and nothing
+     * is put back (a store costs ~105 cycles, ~525k a frame: KNOWLEDGE.md "Screen drawing"). 0.45 stepped every 200 ms,
+     * cut short by any other change on the page: uneven (Tim: "the bar occasionally freezes then catches up"). 0.46
+     * (Tim: "Step on 16ths"): it stands on the 16th that's playing (ticks from the part's start), so the steps are even
+     * and on the beat; another change on the page redraws the dots but leaves it on that 16th. Otherwise every frame. */
+    if (s->playing || s->keyplay) {
+        const uint32_t p = s->pos ? s->pos - 1 : 0;
+        const int heavy = GFX_HEAVY() != 0;
+        const uint32_t q = heavy ? udiv_c(p, PH_16TH) : 0;
+        if (!heavy || !ph_have || ph_m != m || !reuse || q != ph_q) {
+            const int x = sk_play_x(d, heavy ? q * PH_16TH : p);
+            ph_x = x; ph_n = 0; ph_m = (uint8_t)m; ph_q = q; ph_have = (uint8_t)heavy;
+            for (int i = 0; i < SK_VOICES; i++) {
+                int k = s->v[i].trk; if (k < 0 || k >= t->n) continue;
+                int y = sk_show(d, t, k, x); if (y < 0) continue;
+                ph_y[ph_n++] = (int16_t)y;
+            }
+        }
+        LAP(); seg(r, XC(ph_x), OP1_Q10(Y0), XC(ph_x), OP1_Q10(Y1), W_THIN, grey);
+        for (int i = 0; i < ph_n; i++) {
+            LAP(); line_min(r, XC(ph_x) - OP1_Q10(1), YH(ph_y[i]), XC(ph_x) + OP1_Q10(1), YH(ph_y[i]), OP1_Q10(3), orange, 2);
+        }
+    } else ph_have = 0;
+#ifdef SK_CPU
+    cpu_lap(); cpu_note2(); cpu_note(cpu_acc, (uint32_t)c.q | (uint32_t)c.sh << 1 | (uint32_t)m << 2 | (uint32_t)s->erase << 3 | (uint32_t)s->tilt << 4 | (uint32_t)s->playing << 5);
+    cpu_draw(r);
+#endif
+}
+const op1_screen_t SK_SCREEN = { screen_init, screen_update };
+static const op1_seq_type_t type = { .name = SK_ID, .player = get_player, .svg = "sketchplus.svg",
+                                     .screen = &SK_SCREEN, .key = page_key, .press = press, .turn = turn,
                                      .midi_start = midi_start };
-const op1_feature_t FEATURE_sketchplus = { .api = OP1_FEATURE_API, .priority = 250, .name = "sketchplus", .seq = &type,
+const op1_feature_t SK_FEATURE = { .api = OP1_FEATURE_API, .priority = 250, .name = SK_ID, .seq = &type,
+#ifdef SK_CPU
+                                           .tick = cpu_tick,
+#endif
                                            .input = input, .event = event };

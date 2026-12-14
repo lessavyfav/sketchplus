@@ -15,10 +15,59 @@ extern int16_t host_xyz[3];                     /* the accelerometer (defined be
 int host_shaking(void);                           /* the plugin's: in a shake now (0.37) */
 extern const op1_screen_t SCREEN_sketchplus;
 static FILE *out;
+/* the host raster (the still part, 2026-12-13, reads its pixels): R246's { pixels, columns, bytes per row, rows }, the
+ * pixels at host_rast_pix (0 unless SK_PIX). A stand-in rasterizer after Heaven's Gates' test/harness.c (not R246's: only
+ * the same drawing in the same order must give the same pixels): capsules of the width, edges blended (the order shows) */
+static uint32_t host_rast[4] = { 0, 200, 512, 400 };
+uint16_t *host_rast_pix; int host_rec;
+void *host_raster(void) { return host_rast; }
+static uint16_t host_pix_mem[400 * 256];
+static void host_pixels(int on) { host_rast_pix = on ? host_pix_mem : 0; }
+static void host_pixels_clear(void) { memset(host_pix_mem, 0, sizeof host_pix_mem); }
+static void host_pixels_print(int f)
+{
+    uint32_t h = 0x811C9DC5u, lit = 0;
+    for (int i = 0; i < 400 * 256; i++) { h = (h ^ host_pix_mem[i]) * 0x01000193u; lit += host_pix_mem[i] != 0; }
+    printf("PIX %d %08x %u\n", f, h, lit);
+}
+static void host_blend(int x, int y, const uint8_t *c, double a)
+{
+    const int P = op1_panel_rows(host_rast);            /* (op1_plugin.h: pixel (x, y) is pixels[(rows - 1 - x) * 256 + y]) */
+    if (x < 0 || x >= P || y < 0 || y >= P / 2 || a <= 0) return;
+    if (a > 1) a = 1;
+    uint16_t *d = &host_pix_mem[(P - 1 - x) * 256 + y];
+    int r = (*d >> 11) & 31, g = (*d >> 5) & 63, b = *d & 31;
+    r = (int)(r + ((c[0] >> 3) - r) * a + 0.5); g = (int)(g + ((c[1] >> 2) - g) * a + 0.5); b = (int)(b + ((c[2] >> 3) - b) * a + 0.5);
+    *d = (uint16_t)(r << 11 | g << 5 | b);
+}
+__attribute__((weak)) int host_still_off, host_still_puts, host_still_keeps, host_still_max;   /* (weak: older builds have none) */
+__attribute__((weak)) int host_heavy;                   /* 0.45: the frame governor on (SK_HEAVY) */
+__attribute__((weak)) int host_reuse_n, host_reuse_bad;   /* 0.44: frames whose dry run was skipped, and any that would have differed */
+long host_nlines, host_ntexts;                           /* drawing calls, counted */
 void host_line(void *r, const void *a, const void *b, int32_t w, const uint8_t *c)
 {
     (void)r; const op1_pt *p = a, *q = b;
-    fprintf(out, "%d %d %d %d %d %d %d %d\n", p->x, p->y, q->x, q->y, w, c[0], c[1], c[2]);
+    host_nlines++;
+    if (!host_rast_pix) { fprintf(out, "%d %d %d %d %d %d %d %d\n", p->x, p->y, q->x, q->y, w, c[0], c[1], c[2]); return; }
+    if (host_rec) return;                               /* a record frame: R246 draws nothing */
+    const double s = op1_dev_scale() / 1024.0, o = op1_dev_xoff() / 1024.0;   /* the panel's scale (OP1_HOST_PANEL) */
+    const double x0 = p->x * s / 1024 + o, y0 = p->y * s / 1024, x1 = q->x * s / 1024 + o, y1 = q->y * s / 1024;
+    const double hw = w / 2048.0, dx = x1 - x0, dy = y1 - y0, l = __builtin_sqrt(dx * dx + dy * dy);
+    if (l <= 0) return;
+    const double ux = dx / l, uy = dy / l;
+    const int xa = (int)__builtin_floor((x0 < x1 ? x0 : x1) - hw - 1), xb = (int)__builtin_ceil((x0 > x1 ? x0 : x1) + hw + 1);
+    const int ya = (int)__builtin_floor((y0 < y1 ? y0 : y1) - hw - 1), yb = (int)__builtin_ceil((y0 > y1 ? y0 : y1) + hw + 1);
+    for (int x = xa; x <= xb; x++)
+        for (int y = ya; y <= yb; y++) {
+            int in = 0;
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 4; j++) {
+                    const double ex = x + 0.125 + i * 0.25 - x0, ey = y + 0.125 + j * 0.25 - y0;
+                    const double along = ex * ux + ey * uy, across = -ex * uy + ey * ux;
+                    in += along >= 0 && along < l && across >= -hw && across < hw;
+                }
+            host_blend(x, y, c, in / 16.0);
+        }
 }
 /* stubs for the core services sketchplus.c imports */
 int op1_seq_note_on_quantized(int m, int n, int k, int v) { (void)m; (void)n; (void)k; (void)v; return 1; }
@@ -32,6 +81,7 @@ int main(int argc, char **argv)
     const char *page = argc > 1 ? argv[1] : "draw";
     host_shift = argc > 2 ? (uint8_t)atoi(argv[2]) : 0;
     out = stdout;
+    host_screen_scale = op1_dev_scale();               /* op1_panel_rows: the same panel */
     SCREEN_sketchplus.update(0, 16);   /* first call loads (sq_store_load is mocked away below) */
     sk_state *s = &bank[0];
     const int liquidsc = !strcmp(page, "liquid");   /* liquid: the default drawing, shaken by script (0.35) */
@@ -120,6 +170,15 @@ int main(int argc, char **argv)
         }
         if (loopsc == 2) { s->page = SK_PAGE_QUANT; s->d.scale = (uint8_t)(argc > 8 ? atoi(argv[8]) : 1); }
         fprintf(stderr, "loops: %d points, %d lines\n", s->d.npt, sk_lines(&s->d));
+    }
+    {   /* settings from the environment, for the speed checks (2026-12-13): SK_DIV, SK_BARS, SK_OCT, SK_SCALE, SK_SPEED, SK_OFF */
+        const char *e;
+        if ((e = getenv("SK_DIV"))) s->d.div = (uint8_t)atoi(e);
+        if ((e = getenv("SK_BARS"))) s->d.bars = (uint8_t)atoi(e);
+        if ((e = getenv("SK_OCT"))) s->d.oct = (uint8_t)atoi(e);
+        if ((e = getenv("SK_SCALE"))) s->d.scale = (uint8_t)atoi(e);
+        if ((e = getenv("SK_SPEED"))) s->d.speed = (uint8_t)atoi(e);
+        if ((e = getenv("SK_OFF"))) s->d.off = (uint8_t)atoi(e);
     }
     sk_build(s); sk_swap(s);
     if (sidesc) {   /* the plugin's own frames, 16 ms each (argv[7] of them): tilted left 20 degrees, 15..35, and shaken up and
@@ -236,7 +295,38 @@ int main(int argc, char **argv)
         for (int i = 0; i < 3; i++) s->v[i].trk = (int8_t)i;
     }
     printf("FRAME\n");
-    SCREEN_sketchplus.update(0, 16);
+    const char *fe = getenv("SK_FRAMES"), *pe = getenv("SK_PIX");
+    if (pe) host_pixels(1);
+    host_heavy = getenv("SK_HEAVY") != 0;               /* SK_HEAVY: the OP-1 overloaded (the playhead steps, 0.45) */
+    host_still_off = getenv("SK_STILL_OFF") != 0;      /* SK_STILL_OFF: every frame drawn whole, as 0.41 */
+    const int frames = fe ? atoi(fe) : 1, tpf = getenv("SK_TPF") ? atoi(getenv("SK_TPF")) : 4;
+    for (int f = 0; f < frames; f++) {   /* SK_FRAMES: more frames, the player SK_TPF ticks on each; SK_PIX: a pixel hash a frame */
+        if (f) { if (s->playing || s->keyplay) for (int k = 0; k < tpf; k++) sk_tick(s, 0); host_cycles += 6400000u; }
+        host_rec = getenv("SK_REC") && f % atoi(getenv("SK_REC")) == 1;   /* SK_REC n: every n-th frame a record frame */
+        host_raster_record = host_rec;                  /* (op1_raster_live: the still part keeps and puts nothing then) */
+        if (getenv("SK_TURN") && f >= 1) {              /* SK_TURN "knob,detents,shift;...": those turns every frame (editing) */
+            const char *q = getenv("SK_TURN");
+            while (*q) {
+                int kn = 0, dn = 0, sf = 0, used = 0;
+                if (sscanf(q, "%d,%d,%d%n", &kn, &dn, &sf, &used) < 3) break;
+                host_shift = (uint8_t)sf;
+                if (sk_turn(s, kn, dn, sf)) { sk_build(s); sk_swap(s); }
+                q += used; if (*q == ';') q++;
+            }
+        }
+        if (getenv("SK_EDIT") && f == atoi(getenv("SK_EDIT"))) {   /* SK_EDIT f: the cursor and the drawing move at frame f */
+            s->d.cx = (uint8_t)((s->d.cx + 17) % SK_COLS); s->d.off = (s->d.off + 7) % SK_COLS;
+        }
+        if (pe) host_pixels_clear();
+        SCREEN_sketchplus.update(0, 16);
+        if (pe) host_pixels_print(f);
+        else if (frames > 1) printf("FRAME %d\n", f);
+        if (getenv("SK_COUNT")) fprintf(stderr, "CALLS %d %ld %ld\n", f, host_nlines, host_ntexts);
+        host_nlines = host_ntexts = 0;
+    }
+    if (getenv("SK_COUNT")) fprintf(stderr, "STILL puts %d keeps %d max %d words\n", host_still_puts, host_still_keeps, host_still_max);
+    if (getenv("SK_COUNT")) fprintf(stderr, "REUSE %d bad %d\n", host_reuse_n, host_reuse_bad);
+    if (host_reuse_bad && getenv("SK_BADLOG")) { FILE *bf = fopen(getenv("SK_BADLOG"), "a"); if (bf) { fprintf(bf, "%s %d\n", argc > 1 ? argv[1] : "draw", host_reuse_bad); fclose(bf); } }
     return 0;
 }
 int host_tape;
@@ -246,5 +336,13 @@ int16_t host_vel[8];
 int16_t host_xyz[3];
 void host_text(int32_t xq, int y, int size, int align, const char *s, const uint8_t *c)
 {
-    fprintf(out, "TEXT %.4f %d %d %d %d %d %d %s\n", xq / 1024.0, y, size, align, c[0], c[1], c[2], s);
+    host_ntexts++;
+    if (!host_rast_pix) { fprintf(out, "TEXT %.4f %d %d %d %d %d %d %s\n", xq / 1024.0, y, size, align, c[0], c[1], c[2], s); return; }
+    if (host_rec) return;
+    const double sc = op1_dev_scale() / 1024.0;          /* each character a 5 x 7 block, shaded by the character */
+    for (int k = 0; s[k]; k++) {
+        const int X = (int)((xq / 1024.0 + k * 6 + (align ? 3 : 0)) * sc), Y = (int)((y + (size & 3)) * sc);
+        const uint8_t cc[4] = { (uint8_t)(c[0] ^ (uint8_t)s[k]), (uint8_t)(c[1] | 8), (uint8_t)(c[2] ^ (uint8_t)(s[k] * 7)), 255 };
+        for (int i = 0; i < 5; i++) for (int j = 0; j < 7; j++) if ((s[k] >> ((i + j) % 7)) & 1 || !j) host_blend(X + i, Y + j, cc, 1);
+    }
 }

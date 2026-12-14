@@ -11,7 +11,8 @@ extern int16_t host_vel[8];
 #define OP1_SINE_TABLE host_sine
 #define op1_node_set_transform(node, m9) ((void)(node), (void)(m9))
 void host_text(int32_t xq, int y, int size, int align, const char *s, const uint8_t *c);
-#define op1_raster() ((void *)1)
+void *host_raster(void);                          /* { pixels, columns, bytes per row, rows } (the tests') */
+#define op1_raster() host_raster()
 #define op1_raster_line(r, p0, p1, w, c) host_line((r), (p0), (p1), (w), (c))
 #define op1_screen_draw(scr, dt) ((void)(scr), (void)(dt))
 #endif

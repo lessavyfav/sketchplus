@@ -158,7 +158,8 @@ def page():
     good = """<section class="sheet flow"><h4 id="good">Good to know</h4><ul class="tight good">
 <li>Synth and drums each have their own drawing and settings. They stay when you switch to another sequencer and back, and after a restart.</li>
 <li>A drawing holds up to 512 points across all its lines. Shaking adds points along long strokes so they can bend, but never takes a drawing past 384.</li>
-<li>Sketch+ plays whole semitones. A sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.</li></ul></section>"""
+<li>Sketch+ plays whole semitones. A sequencer has no pitch bend, so a free line steps through the notes rather than sweeping.</li>
+<li>When the OP-1 is working hard, the playhead steps from one 16th to the next instead of gliding. That keeps the screen light, and the notes play as always.</li></ul></section>"""
     body = f"""
 <h3 id="sketchplus" class="engine">Sketch+</h3>
 <p class="tagline">Draw freely, then pull it onto the beat and into the key.</p>

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.46
+- Under load the playhead steps on the 16th notes, so the steps are even and on the beat (Tim on 0.45: "the bar occasionally freezes then catches up"; his pick: "Step on 16ths"). 0.45 held it for 200 ms but cut the hold short whenever anything else on the page changed, so the steps came out uneven. Now another change redraws the dots but leaves the playhead on its 16th. Under normal load the playhead glides every frame, the same as 0.45.
+- Timing build: `build/cpu/sketchplus.knl`, version "0.46 cpu", with the same readout as 0.45 cpu. Not for release.
+
+## 0.45
+- Lighter when the OP-1 is overloaded (Tim's busy scene: 1-12 fps): while the core's frame governor is on, the playhead and its dots move in steps, 5 a second, and the frames between show the same picture, so the core skips them and nothing is put back. Under normal load the playhead moves every frame as before, and any change on the page shows at once.
+- Why: putting the kept picture back costs ~105-112 cycles a store on the OP-1 (0.44 cpu2's photos), ~525k a frame, about 85 % of the page's work.
+- Timing build: `build/cpu/sketchplus.knl`, version "0.45 cpu": the readout is "<cycles a store> <rest of the frame>K", the least of the last 32 frames that put the picture back (0.44 cpu2's). Not for release.
+
+## 0.44
+- Lighter while it plays, the same picture and notes (Tim's busy scene: Sketch+ held playing with Heaven's Gates and Woof): once nothing in the page but the playhead moves, a frame no longer checks the whole page call by call. A short hash of what the page is drawn from (the drawing, its settings, the page, the shake, the OP-1's key) says it's unchanged, and the kept picture goes back without walking its calls.
+- The kept picture goes back two pixels at a time (half the writes to the screen's memory).
+- The player works out the scale's rows and degrees only when the scale, OCTAVES, ROOT or the OP-1's key changes, not every tick; the OP-1's key is still read every tick, as before.
+- Timing build: `build/cpu/sketchplus.knl`, version "0.44 cpu", under Sketch+'s own name (it replaces Sketch+ and shares its saved drawings). It times the frame in short laps and leaves out any an audio block came in, so the readout is Sketch+'s own work (0.43's could show half a second); each number is at most 4 characters ("big" from a million). Not for release.
+- For builders: host builds still run the skipped check and count any frame where it would have differed (`REUSE n bad m` with `SK_COUNT`; `SK_BADLOG`). `sk_swap` counts swaps (`gen`) for the hash.
+
+## 0.43
+- Lighter while you edit, the same picture: drawing, erasing, moving the cursor or turning on the Draw Page now redraws only what changed (the end of the line, the cursor, the header), 12-59 drawing calls a frame instead of 119-321. A turn on the Quantize Page still redraws the window (the grid's shade and every track change), but each straight line in it no longer does three slow divisions (about 600-770 fewer a frame).
+- Fewer slow divisions left in a frame: ERASE's letters, the grid's shade and step sizes, the shake's fade, OFFSET's value, the egg's pen and the playhead's dots now divide unsigned (a multiply) or only when their inputs change.
+- The player's maths without slow divisions on a plain tick: the place in the loop and the column step on from the last tick, the loop's length is a table, the glide's step is kept until its settings change, and a held key's transposition divides by a constant. Every note is the same as 0.41's. ROOT's label works out its note and octave the same way.
+- A timing build for measuring on the OP-1: `skcpu.knl` (and `skcpu41.knl`, the same readout on 0.41) shows the screen's cycles a frame in thousands where the title sits, the last second's peak and the peak since the page last changed. Not for release.
+- For builders: the still part's signature is a chain, one link a call, and a picture can be kept part way through it (after its first k calls); the still part draws its steadiest parts first. `line_min` is sq_linemin with the panel's units from tables, and long lines are cut into pieces without a division a piece. `test/screen_same.py` adds editing runs (`SK_TURN`) and other panels (`panels`); the preview's stand-in rasterizer now follows the panel's scale and rows.
+
+## 0.42
+- Lighter on the OP-1, the same picture: while it plays, only the playhead and its dots are drawn. The rest of the page is kept once it has stayed the same for three frames and put back as pixels, so a playing frame is 9 drawing calls instead of 187-641, and a still page none. Anything that changes (a turn, the cursor, drawing, the erase light) draws it afresh at once.
+- Full redraws do less work too: heights come from a table, one-piece lines skip their divisions, the grid counts its steps instead of dividing, and what each track shows is worked out only when what it depends on changes.
+- For builders: the still part (`still_part`, drawn or hashed dry) and its keep / put in `sketchplus.c`, after Heaven's Gates 0.47. `test/screen_same.py` compares two preview builds: drawing calls, or pixel hashes over 12- and 200-frame runs with record frames and an edit mid-run.
+
 ## 0.41
 - Easier to read (Tim, for every plugin): dim text and labels are 65 % of their bright colour, as on Heaven's Gates 0.43. QUANTIZE, ERASE, TILT and <PUSH in the header, QUANT and HOLD off, and ROOT while following INT. The old ones (about 40 %) were too dark to read.
 - While erasing, ERASE's letters rest in that same dim and the light sweeping them is full green (Tim: the dim should be consistent; 0.40's resting letters would have been darker than ERASE off).

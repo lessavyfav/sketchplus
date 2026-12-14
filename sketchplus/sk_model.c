@@ -30,10 +30,14 @@ static const uint16_t scale_mask[SK_SCALES] = {   /* bit n: n semitones above th
 static volatile uint32_t harmony;
 void sk_set_harmony(int valid, int root, int mask)
 {
+    static int l_valid = -1, l_root, l_mask;              /* (0.44: read every tick and frame, worked out on a change) */
+    if (valid == l_valid && root == l_root && mask == l_mask) return;
+    l_valid = valid; l_root = root; l_mask = mask;
     mask &= 0xFFF;
     const int r = root - 12 * divc(root, 12);                   /* root % 12 (every tick: no libgcc) */
     harmony = valid && mask ? 0x10000u | (uint32_t)mask << 4 | ((uint32_t)(r + 12) % 12u) : 0;
 }
+uint32_t sk_harmony_word(void) { return harmony; }
 int sk_follows(const sk_draw *d) { return d->scale == SK_SCALE_INT && (harmony & 0x10000u); }
 static uint16_t mask_of(const sk_draw *d)
 {
@@ -260,10 +264,19 @@ void sk_shake(sk_state *s)   /* shake: the lines, the QUANTIZE page and the curs
 }
 
 int sk_steps(const sk_draw *d) { return div_per_bar[d->div % SK_DIVS] * bars_n[d->bars % SK_BARS]; }
+/* the loop's length for every BARS and SPEED, worked out once (0.43: a libgcc division each time, several a tick) */
+static int len_t[SK_BARS][SK_SPEEDS]; static volatile uint8_t len_ok;
 int sk_len(const sk_draw *d)
 {
-    int base = bars_n[d->bars % SK_BARS] * SK_BAR * 16, k = speed_16th[d->speed % SK_SPEEDS];
-    return k ? base / k : base / 256;
+    if (!len_ok) {                                       /* (either thread may fill it: the same values) */
+        for (int b = 0; b < SK_BARS; b++)
+            for (int v = 0; v < SK_SPEEDS; v++) {
+                const int base = bars_n[b] * SK_BAR * 16, k = speed_16th[v];
+                len_t[b][v] = k ? base / k : base / 256;
+            }
+        len_ok = 1;
+    }
+    return len_t[d->bars % SK_BARS][d->speed % SK_SPEEDS];
 }
 int sk_rows(const sk_draw *d, uint8_t *semis)
 {
@@ -278,10 +291,13 @@ int sk_rows(const sk_draw *d, uint8_t *semis)
     return n;
 }
 int sk_root_base(const sk_draw *d) { return root_of(d) + 7; }            /* key 1 is F: C is 7 above it */
-int sk_root_key(const sk_draw *d) { const int r = root_of(d); return ((r % 12 + 12) % 12 + 7) % 12; }
+static int floordiv12(int a);
+/* (0.43: the octave and the note from floordiv12, a multiply, not C's % and / by 12: three libgcc calls, ROOT's label
+ * every frame) */
+int sk_root_key(const sk_draw *d) { const int r = root_of(d), pc = r - 12 * floordiv12(r); return pc + 7 >= 12 ? pc - 5 : pc + 7; }
 char *sk_root_name(const sk_draw *d, char *out)
 {
-    const int root = root_of(d), pc = (root % 12 + 12) % 12, o = (root - pc) / 12;
+    const int root = root_of(d), o = floordiv12(root), pc = root - 12 * o;
     const char *n = sk_note_name[pc]; char *p = out;
     while (*n) *p++ = *n++;
     if (o) { *p++ = o > 0 ? '+' : '-'; *p++ = (char)('0' + (o > 0 ? o : -o)); }
@@ -382,7 +398,7 @@ void sk_build(sk_state *s)
             t->step[k][st] = 2 * c >= b - a ? (uint8_t)(sum / c) : SK_EMPTY;
         }
 }
-void sk_swap(sk_state *s) { s->front ^= 1; }
+void sk_swap(sk_state *s) { s->front ^= 1; s->gen++; }
 
 int sk_time(const sk_draw *d, const sk_tracks *t, int k, int x)
 {
@@ -403,8 +419,6 @@ static int snap_in(const sk_qz *z, int y)                /* nearest scale row to
     for (int i = 1; i < z->nrows; i++) if (absi(q - z->rows[i] * 256) < absi(q - best * 256)) best = z->rows[i];
     return best;
 }
-static int snap_semi(const sk_draw *d, int y)            /* (the screen's: only the rows) */
-{ sk_qz z; z.nrows = sk_rows(d, z.rows); z.span = 12 * d->oct; return snap_in(&z, y); }
 static int show_in(const sk_draw *d, const sk_tracks *t, const sk_qz *z, int k, int x)   /* sk_show, the rows given */
 {
     int y = sk_time(d, t, k, x);
@@ -420,12 +434,11 @@ static int show_in(const sk_draw *d, const sk_tracks *t, const sk_qz *z, int k, 
     }
     return y + divc((ys - y) * d->amt_p, 100);
 }
-int sk_show(const sk_draw *d, const sk_tracks *t, int k, int x)
+int sk_show(const sk_draw *d, const sk_tracks *t, int k, int x)   /* show_in (0.43: its unsigned divisions, not a signed one) */
 {
-    int y = sk_time(d, t, k, x);
-    if (y < 0 || !d->amt_p) return y;
-    int ys = snap_semi(d, y) * SK_YMAX / (12 * d->oct);
-    return y + divc((ys - y) * d->amt_p, 100);
+    if (!d->amt_p) return sk_time(d, t, k, x);           /* (no rows needed) */
+    sk_qz z; z.nrows = sk_rows(d, z.rows); z.span = 12 * d->oct;
+    return show_in(d, t, &z, k, x);
 }
 /* the scale's degrees (semitones above the root), and a pitch moved by n scale steps (stays in the scale) */
 static int degrees(const sk_draw *d, uint8_t *deg)
@@ -437,6 +450,14 @@ static int degrees(const sk_draw *d, uint8_t *deg)
 }
 static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 static int floordiv12(int a) { return a >= 0 ? divc(a, 12) : -divc(-a + 11, 12); }   /* floordiv(a, 12) */
+/* floordiv(a, n) for a scale's n degrees, 1 .. 12, each a constant (0.43: a libgcc call a line a tick while keys
+ * transpose) */
+#define FD_(c) case c: return a >= 0 ? divc(a, c) : -divc(-a + c - 1, c);
+static int floordiv_deg(int a, int n)
+{
+    switch (n) { FD_(1) FD_(2) FD_(3) FD_(4) FD_(5) FD_(6) FD_(7) FD_(8) FD_(9) FD_(10) FD_(11) FD_(12) default: return floordiv(a, n); }
+}
+#undef FD_
 static void qz_of(const sk_draw *d, sk_qz *z)
 {
     z->nrows = sk_rows(d, z->rows); z->span = 12 * d->oct;
@@ -449,7 +470,7 @@ static int transpose_in(const sk_qz *z, int semi, int steps)
     const int n = z->ndeg, o = floordiv12(semi), r = semi - 12 * o;
     int j = 0;
     for (int i = 0; i < n; i++) if (z->deg[i] <= r) j = i;
-    int idx = o * n + j + steps, o2 = floordiv(idx, n);
+    int idx = o * n + j + steps, o2 = floordiv_deg(idx, n);
     return 12 * o2 + z->deg[idx - o2 * n];
 }
 static int pitch_in(const sk_draw *d, const sk_tracks *t, const sk_qz *z, int k, int x)
@@ -1003,6 +1024,27 @@ int sk_play_x(const sk_draw *d, uint32_t pos)
     int x = (int)(t * SK_COLS / L);
     return d->dir == SK_BWD ? SK_COLS - 1 - x : x;
 }
+/* sk_play_x for the player (0.43): one tick on from the last, the place in the loop steps by one and the column by
+ * at most a few, so they're stepped, not divided (three libgcc divisions a tick before); anything else (a jump, a new
+ * length or direction) works them out anew. The player's own: one thread. */
+static uint32_t px_L, px_pos, px_u, px_t; static int32_t px_x, px_rem; static uint8_t px_dir, px_ok;
+int sk_play_x_step(const sk_draw *d, uint32_t pos)
+{
+    const uint32_t L = (uint32_t)sk_len(d), P = d->dir == SK_PING ? 2 * L : L;
+    const int next = px_ok && px_L == L && px_dir == d->dir && pos == px_pos + 1;
+    uint32_t u;
+    if (next) { u = px_u + 1; if (u == P) u = 0; }
+    else u = pos % P;
+    const uint32_t t = d->dir == SK_PING && u >= L ? 2 * L - 1 - u : u;
+    int32_t x, rem;
+    if (next && (t == px_t || t == px_t + 1 || t + 1 == px_t)) {
+        x = px_x; rem = px_rem;
+        if (t == px_t + 1) { rem += SK_COLS; while (rem >= (int32_t)L) { x++; rem -= (int32_t)L; } }
+        else if (t + 1 == px_t) { rem -= SK_COLS; while (rem < 0) { x--; rem += (int32_t)L; } }
+    } else { x = (int32_t)(t * SK_COLS / L); rem = (int32_t)(t * SK_COLS - (uint32_t)x * L); }
+    px_L = L; px_pos = pos; px_u = u; px_t = t; px_x = x; px_rem = rem; px_dir = d->dir; px_ok = 1;
+    return d->dir == SK_BWD ? SK_COLS - 1 - (int)x : (int)x;
+}
 void sk_key_play(sk_state *s, int key)
 {
     if ((unsigned)key > 23) return;
@@ -1032,12 +1074,19 @@ void sk_tick(sk_state *s, int mode)
     if (!s->playing && !s->keyplay) return;
     const sk_draw *d = &s->d;
     const sk_tracks *t = sk_front(s);
-    int x = sk_play_x(d, s->pos), st = x * t->steps / SK_COLS;
+    int x = sk_play_x_step(d, s->pos), st = x * t->steps / SK_COLS;
     int want[SK_MAX_TRACKS], hi = -1, lo = -1;
     for (int k = 0; k < SK_MAX_TRACKS; k++) want[k] = -1;
-    int q8[SK_MAX_TRACKS], ga = sk_glide_q8(d, 0);
-    sk_qz z;
-    qz_of(d, &z);                                        /* the scale's rows and degrees once a tick, not per line */
+    static int g_steps = -1, g_amt, g_len, g_a;          /* the glide's step, kept with what it's made of (0.43: two
+                                                          * libgcc divisions a tick; the player's own) */
+    { const int ns = sk_steps(d), nl = sk_len(d);
+      if (ns != g_steps || d->amt_p != g_amt || nl != g_len) { g_steps = ns; g_amt = d->amt_p; g_len = nl; g_a = sk_glide_q8(d, 0); } }
+    int q8[SK_MAX_TRACKS], ga = g_a;
+    /* the scale's rows and degrees, worked out when the scale, OCT, root or the OP-1's key changes (0.44; was every
+     * tick; the player's own) */
+    static sk_qz z; static uint32_t z_key = 0xFFFFFFFFu, z_harm;
+    { const uint32_t key = (uint32_t)d->scale | (uint32_t)d->oct << 8 | (uint32_t)(uint8_t)d->root << 16, h = harmony;
+      if (key != z_key || h != z_harm) { z_key = key; z_harm = h; qz_of(d, &z); } }
     for (int k = 0; k < t->n; k++) {
         q8[k] = pitch_in(d, t, &z, k, x);
         int p = q8[k] < 0 ? -1 : (q8[k] + 128) >> 8;

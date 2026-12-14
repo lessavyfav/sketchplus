@@ -13,6 +13,8 @@ extern sk_state bank[2];
 extern const op1_screen_t SCREEN_sketchplus;
 extern const op1_feature_t FEATURE_sketchplus;
 static int drawn;                                          /* lines the screen drew */
+static uint32_t host_rast[4] = { 0, 200, 512, 400 }; uint16_t *host_rast_pix;   /* no pixels here */
+void *host_raster(void) { return host_rast; }
 void host_line(void *r, const void *a, const void *b, int32_t w, const uint8_t *c) { (void)r; (void)a; (void)b; (void)w; (void)c; drawn++; }
 int host_shaking(void);
 static int red_n;                                        /* the header's red letters this frame (the erase meter, 0.35) */
